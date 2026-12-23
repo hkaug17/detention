@@ -1,5 +1,7 @@
 # Detention
 
+[![smoke](https://github.com/hkaug17/detention/actions/workflows/smoke.yml/badge.svg)](https://github.com/hkaug17/detention/actions/workflows/smoke.yml)
+
 Remote, schedulable **Membean Normal Session automation** - a StudyOutlaws-style
 training bot as your own website. Detention signs in to a student's Membean
 account, trains for 5-60 minutes at an accuracy range you pick, with human-like
@@ -67,9 +69,11 @@ Membean has no public API and undocumented markup, so its DOM selectors
 (`SEL` at the top of the file) must be verified/adjusted against a real
 account. It logs in, picks the closest offered session length, dwells on
 learning pages, and answers with the planned accuracy. Answer resolution
-(which choice is correct) is a TODO hook - wire in an answer bank
-(`data/answer-bank.json`, prompt -> correct choice) or an AI fallback, the way
-StudyOutlaws uses "verified answers first, then AI".
+(which choice is correct) works like this: the verified answer bank first
+(`data/answer-bank.json`, question -> correct answer), then an optional AI
+fallback (`AI_API_KEY` with any OpenAI-compatible API, `AI_BASE_URL`,
+`AI_MODEL`), then a default choice. The driver banks answers the page marks
+correct, so the bank grows as sessions run - "verified answers first, then AI".
 
 ## Architecture
 

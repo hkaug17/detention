@@ -8,6 +8,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPlan, cancelError } from './plan.js';
+import { aiAnswer, aiConfigured, flushBank, lookupAnswer, recordAnswer } from './answers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -98,12 +99,36 @@ export async function runRealSession(ctx) {
         emit('warn', 'Could not find answer choices; stopping the session early.');
         break;
       }
-      // TODO: resolve the correct choice via an answer bank (data/answer-bank.json)
-      // or an AI fallback. For now: index 0 when we mean to be right.
       const miss = plan.missSet.has(answered);
-      const index = miss ? Math.floor(Math.random() * n) : 0;
-      if (!miss) correct++;
+      const optionTexts = [];
+      for (let i = 0; i < n; i++) {
+        optionTexts.push((await choices.nth(i).innerText().catch(() => '')).trim());
+      }
+      let correctIndex = -1;
+      const banked = lookupAnswer(qText);
+      if (banked) correctIndex = optionTexts.findIndex((t) => t.toLowerCase().includes(banked.toLowerCase()));
+      if (correctIndex === -1 && aiConfigured()) {
+        const aiPick = await aiAnswer(qText, optionTexts);
+        if (aiPick) {
+          correctIndex = optionTexts.findIndex((t) => t.toLowerCase().includes(aiPick.toLowerCase()));
+          if (correctIndex !== -1) emit('info', 'Used the AI fallback for this question.');
+        }
+      }
+      let index;
+      if (miss) {
+        const wrong = [...Array(n).keys()].filter((i) => i !== correctIndex);
+        index = wrong.length ? wrong[Math.floor(Math.random() * wrong.length)] : 0;
+      } else {
+        correct++;
+        index = correctIndex >= 0 ? correctIndex : 0;
+      }
       await choices.nth(index).click().catch(() => {});
+      // Learn: if the page shows the answer was right, bank it for next time.
+      if (!miss && correctIndex === -1 && optionTexts[index]) {
+        await sleep(1200);
+        const tail = (await page.locator('body').innerText().catch(() => '')).slice(-400).toLowerCase();
+        if (tail.includes('correct')) recordAnswer(qText, optionTexts[index]);
+      }
       answered++;
       progress({ answered, total, correct, phase: 'training' });
       emit('info', `Answered question ${answered} ${miss ? 'incorrectly on purpose' : `correctly - "${qText}"`}.`);
@@ -112,6 +137,7 @@ export async function runRealSession(ctx) {
 
     const stop = page.locator(SEL.stop).first();
     if ((await stop.count()) > 0) await stop.click().catch(() => {});
+    flushBank();
     emit('success', `Training complete. ${duration} minutes recorded.`);
     const accuracy = answered ? Math.round((correct / answered) * 100) : 0;
     return { mode: 'live', minutes: duration, target: plan.target, correct, total: answered, accuracy };

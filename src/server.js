@@ -8,6 +8,7 @@ import webRoutes from './routes/web.js';
 import apiRoutes from './routes/api.js';
 import { startScheduler } from './scheduler.js';
 import { startRunner } from './runner.js';
+import { rateLimit } from './ratelimit.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -22,6 +23,14 @@ app.set('trust proxy', true);
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
+
+const authLimiter = rateLimit(60000, 10, 'auth');
+const writeLimiter = rateLimit(60000, 120, 'write');
+app.use('/api', (req, res, next) => {
+  if (req.path.startsWith('/auth/')) return authLimiter(req, res, next);
+  if (req.method !== 'GET') return writeLimiter(req, res, next);
+  next();
+});
 
 attachAuth(app, db);
 app.use('/', webRoutes(db));
