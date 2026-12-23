@@ -361,3 +361,16 @@ input[type="range"]::-moz-range-thumb {
 .ans-row { padding: 3px 0; border-bottom: 1px dashed var(--border); font-size: 13.5px; }
 .view-card .result { font-size: 13.5px; margin: 10px 0; }
 .view-card .err { color: var(--red); font-size: 13px; margin: 8px 0; }
+
+/* dashboard tabs */
+.app-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 20px; }
+.app-tabs button {
+  border: 1px solid var(--border); background: var(--panel); color: var(--muted);
+  padding: 7px 16px; border-radius: 999px; cursor: pointer; font-size: 13.5px; font-weight: 600;
+}
+.app-tabs button:hover { color: var(--text); }
+.app-tabs button.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.app-tab { display: none; }
+.app-tab.active { display: block; }
+.col-side { display: none; }
+.app-grid[data-tab="history"] .col-side { display: block; }

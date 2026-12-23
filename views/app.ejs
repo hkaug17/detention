@@ -5,11 +5,21 @@
   <div class="driver-banner" id="driverBanner"></div>
   <div class="role-banner" id="roleBanner"></div>
 
+  <nav class="app-tabs" id="appTabs" aria-label="Dashboard sections">
+    <button type="button" data-tab="run" class="active">Run</button>
+    <button type="button" data-tab="assessments">Assessments</button>
+    <button type="button" data-tab="schedules">Schedules</button>
+    <button type="button" data-tab="history">History</button>
+    <button type="button" data-tab="settings">Settings</button>
+    <button type="button" data-tab="owner" hidden>Owner</button>
+  </nav>
+
   <div class="app-grid">
     <section class="col-main">
 
+      <section class="app-tab" data-tab="run">
       <div class="card">
-        <h2>1 &middot; Membean account</h2>
+        <h2>Membean account</h2>
         <form id="accountForm" class="row-form" novalidate>
           <input id="accLabel" type="text" placeholder="Label (optional)" maxlength="60">
           <input id="accUser" type="text" placeholder="Membean username" required autocomplete="off">
@@ -21,7 +31,7 @@
       </div>
 
       <div class="card">
-        <h2>2 &middot; Normal Session</h2>
+        <h2>Normal session</h2>
         <form id="sessionForm" novalidate>
           <div class="field-row">
             <label for="duration">Session length</label>
@@ -62,8 +72,11 @@
         </form>
       </div>
 
+      </section>
+
+      <section class="app-tab" data-tab="assessments">
       <div class="card">
-        <h2>3 &middot; Assessment Session</h2>
+        <h2>Assessment session</h2>
         <div class="row-form">
           <button class="btn subtle" id="assessRefresh" type="button">Refresh open assessments</button>
           <span class="muted small" id="assessMeta"></span>
@@ -104,8 +117,11 @@
         <div class="muted small">Answers Only lists the answers and keeps the attempt open. Backend and Controlled answer everything, then submit when the timing plan says so.</div>
       </div>
 
+      </section>
+
+      <section class="app-tab" data-tab="schedules">
       <div class="card">
-        <h2>4 &middot; Schedules</h2>
+        <h2>Schedules</h2>
         <form id="scheduleForm" novalidate>
           <div class="field-row">
             <label for="schedKind">Runs</label>
@@ -181,6 +197,9 @@
         </form>
         <div id="scheduleList" class="schedule-list"></div>
       </div>
+      </section>
+
+      <section class="app-tab" data-tab="settings">
 
       <div class="card">
         <h2>Discord notifications</h2>
@@ -207,6 +226,9 @@
         <div class="form-error" id="extError"></div>
       </div>
 
+      </section>
+
+      <section class="app-tab" data-tab="owner">
       <div class="card hidden" id="ownerCard">
         <h2>Owner &middot; oversight</h2>
         <div id="ownerStats" class="stat-grid"></div>
@@ -216,17 +238,45 @@
         <div id="recentRuns"></div>
         <div class="muted small">Change a user's plan between Free, Full, and Owner. You cannot change your own role.</div>
       </div>
+      </section>
 
     </section>
 
     <aside class="col-side">
+      <section class="app-tab" data-tab="history">
       <div class="card">
-        <h2>Sessions</h2>
+        <h2>History</h2>
         <div id="runList" class="run-list"></div>
       </div>
+      </section>
     </aside>
   </div>
 </main>
 <div id="toast" class="toast hidden"></div>
+<script>
+(function () {
+  const bar = document.getElementById('appTabs');
+  const grid = document.querySelector('.app-grid');
+  const apply = (name) => {
+    document.querySelectorAll('.app-tab').forEach((s) => s.classList.toggle('active', s.dataset.tab === name));
+    bar.querySelectorAll('button[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    grid.dataset.tab = name;
+    try { localStorage.setItem('detention-tab', name); } catch (e) {}
+  };
+  bar.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (b) apply(b.dataset.tab);
+  });
+  const ownerCard = document.getElementById('ownerCard');
+  const ownerBtn = bar.querySelector('button[data-tab="owner"]');
+  const sync = () => { if (ownerBtn) ownerBtn.hidden = ownerCard.classList.contains('hidden'); };
+  new MutationObserver(sync).observe(ownerCard, { attributes: true, attributeFilter: ['class'] });
+  sync();
+  let saved = null;
+  try { saved = localStorage.getItem('detention-tab'); } catch (e) {}
+  const ok = [...bar.querySelectorAll('button[data-tab]')].some((b) => b.dataset.tab === saved && !b.hidden);
+  apply(ok ? saved : 'run');
+})();
+</script>
 <script type="module" src="/js/app.js"></script>
 <%- include('partials/footer') %>
