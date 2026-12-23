@@ -118,6 +118,8 @@ windows follow the server clock.
 | full  | unlimited       | unlimited | unlimited    | yes     | no          |
 | owner | unlimited       | unlimited | unlimited    | yes     | yes         |
 
+Pricing: Free $0, Full $4.99/mo or $49/yr, Owner $9.99/mo or $99/yr (yearly =
+2 months free). Full undercuts the StudyOutlaws Membean plan ($7.99/mo, $62.91/yr).
 Limits are enforced server-side in `src/plans.js` (edit the LIMITS table to
 change them). Anyone whose email is in `OWNER_EMAILS` (comma-separated,
 default `hkaug17@gmail.com`) becomes Owner automatically on register or sign

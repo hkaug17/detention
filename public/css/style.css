@@ -115,6 +115,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 }
 .price { font-size: 34px; font-weight: 800; margin-bottom: 12px; }
 .price span { font-size: 14px; color: var(--muted); font-weight: 500; }
+.per-year { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }
 .tier ul { margin: 0; padding-left: 18px; color: var(--muted); }
 .tier ul li { margin-bottom: 6px; }
 
