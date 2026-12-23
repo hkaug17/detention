@@ -78,12 +78,13 @@ async function humanPause(ctx, seconds) {
 // What kind of screen is Membean showing right now?
 async function questionState(page) {
   return page.evaluate(() => {
+    const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const q = document.querySelector('h3.question');
     const learn = document.getElementById('context-paragraph');
     const write = document.getElementById('answer-box');
     const mc = document.getElementById('choice-section');
     const spellBox = document.getElementById('wordspell');
-    if (spellBox && write && spellBox.getClientRects().length > 0) {
+    if (spellBox && write && vis(spellBox)) {
       // Word-intro "spell the word" screen. Membean leaks the word in the
       // pronounce link's audio path (audio/words/<voice>-<word>).
       const snd = document.getElementById('pronounce-sound');
@@ -91,25 +92,46 @@ async function questionState(page) {
       const word = p.split('/').pop().replace(/^[a-z]+-/, '').trim();
       return { kind: 'spell', word, text: '' };
     }
-    if (learn) {
+    if (learn && vis(learn)) {
       return {
         kind: 'learning',
         text: (q ? q.textContent : '').trim(),
         word: ((document.querySelector('h1') || {}).textContent || '').trim(),
       };
     }
-    if (write) return { kind: 'writing', text: (q ? q.textContent : '').trim() };
+    if (write && vis(write)) {
+      // Writing prompts render their h3 late or not at all; the word to spell
+      // leaks in the pronounce audio path (audio/words/<voice>-<word>), the
+      // same leak the spell screens expose.
+      const snd = document.getElementById('pronounce-sound');
+      const p = snd ? (snd.getAttribute('path') || '') : '';
+      const aw = p.split('/').pop().replace(/^[a-z]+-/, '').trim();
+      return {
+        kind: 'writing',
+        text: (q ? q.textContent : '').trim(),
+        audioWord: /^[A-Za-z-]{2,}$/.test(aw) ? aw : '',
+      };
+    }
     if (mc) {
+      const choices = [...mc.querySelectorAll('li.choice')].map((el) => ({
+        dv: el.getAttribute('data-value'),
+        text: (el.textContent || '').trim().replace(/\s+/g, ' '),
+        disabled: el.classList.contains('disabled'),
+      }));
+      const answerable = [...mc.querySelectorAll('li.choice')]
+        .filter((el) => (el.textContent || '').trim() && vis(el)).length >= 2;
+      const verdictShown = [...document.querySelectorAll('h1.correct, h1.incorrect')].some(vis);
+      if (verdictShown) {
+        // The previous question's Correct/Incorrect banner is still up.
+        return { kind: 'graded', text: '' };
+      }
+      if (!answerable) return null;
       return {
         kind: 'multiple_choice',
         text: (q ? q.textContent : '').trim(),
         html: (document.getElementById('section1') || {}).innerHTML ||
           ((q ? q.outerHTML : '') + mc.outerHTML),
-        choices: [...mc.querySelectorAll('li.choice')].map((el) => ({
-          dv: el.getAttribute('data-value'),
-          text: (el.textContent || '').trim().replace(/\s+/g, ' '),
-          disabled: el.classList.contains('disabled'),
-        })),
+        choices,
       };
     }
     const bodyText = (document.body && document.body.innerText) || '';
@@ -174,19 +196,33 @@ async function walkLearnPages(page, ctx) {
   }
 }
 
-// Wait for Membean's verdict on a word-page quiz pick: the chosen choice gets
-// the correct/wrong class, or the page moves on.
-async function awaitQuizVerdict(page) {
+// Snapshot the choices Membean has already graded - correct/wrong classes can
+// linger from the previous question, so a fresh verdict must be told apart
+// from the stale one.
+async function quizVerdictBaseline(page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('#choice-section li.choice')]
+      .filter((el) => el.classList.contains('correct') || el.classList.contains('wrong'))
+      .map((el) => (el.textContent || '').trim().replace(/\s+/g, ' '))
+  ).catch(() => []);
+}
+
+// Wait for Membean's verdict on a word-page quiz pick: a visible choice that
+// was not graded before the click gains the correct/wrong class, or the page
+// moves on.
+async function awaitQuizVerdict(page, baseline) {
   const deadline = Date.now() + 6000;
   let verdict = 'pending';
   while (Date.now() < deadline) {
     await sleep(300);
-    verdict = await page.evaluate(() => {
-      const el = document.querySelector('#choice-section li.choice.correct, #choice-section li.choice.wrong');
-      if (el && el.classList.contains('correct')) return 'correct';
-      if (el && el.classList.contains('wrong')) return 'wrong';
+    verdict = await page.evaluate((base) => {
+      const vis = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const fresh = [...document.querySelectorAll('#choice-section li.choice')]
+        .find((el) => (el.classList.contains('correct') || el.classList.contains('wrong')) &&
+          vis(el) && !base.includes((el.textContent || '').trim().replace(/\s+/g, ' ')));
+      if (fresh) return fresh.classList.contains('correct') ? 'correct' : 'wrong';
       return document.getElementById('context-paragraph') ? 'pending' : 'advanced';
-    }).catch(() => 'pending');
+    }, baseline).catch(() => 'pending');
     if (verdict !== 'pending') break;
   }
   return verdict;
@@ -220,9 +256,10 @@ async function answerLearning(page, ctx, settings, emit) {
   // confirm the verdict like every other graded question.
   if (st.markedCount) {
     await humanPause(ctx, dwell(3));
-    const target = page.locator('li.choice.answer').first();
+    const target = page.locator('#choice-section li.choice.answer:visible').first();
+    const baseline = await quizVerdictBaseline(page);
     await target.click({ timeout: 4000 }).catch(() => {});
-    let verdict = await awaitQuizVerdict(page);
+    let verdict = await awaitQuizVerdict(page, baseline);
     if (verdict === 'pending') {
       await dismissDialogs(page);
       await target.click({ timeout: 4000 }).catch(() => {});
@@ -279,8 +316,9 @@ async function answerLearning(page, ctx, settings, emit) {
       emit(`No answer for the word-page quiz on "${st.word || st.qText}"; guessing.`);
     }
     if (source === 'solver') emit(`Solved the word-page quiz on "${st.word}" via StudyOutlaws.`);
+    const baseline = await quizVerdictBaseline(page);
     await page.locator('#choice-section li.choice').nth(pick).click({ timeout: 4000 }).catch(() => {});
-    const verdict = await awaitQuizVerdict(page);
+    const verdict = await awaitQuizVerdict(page, baseline);
     emit(`Word-page quiz on "${st.word || '(unknown word)'}" (${source || 'no source'}): -> "${texts[pick] || '?'}" = ${verdict}`);
     if (verdict === 'correct' && source !== 'bank' && st.qText && st.items[pick] && !st.items[pick].notSure) {
       recordAnswer(st.qText, texts[pick]);
@@ -298,11 +336,24 @@ async function answerLearning(page, ctx, settings, emit) {
 // Writing questions: type the word, submit, verify Membean's verdict, and tap
 // Next if it shows up. Returns 'correct' or 'wrong'.
 async function answerWriting(page, word, ctx, emit) {
+  await dismissDialogs(page);
   const input = page.locator('#answer-box input:not([type]), #answer-box input[type="text"], #answer-box input[type="search"], #answer-box textarea').first();
   if ((await input.count()) === 0) return false;
   await input.click().catch(() => {});
   await input.pressSequentially(word, { delay: 60 + Math.random() * 70 });
   await sleep(300);
+  // Make sure the word actually landed in the field - a dialog or Ext-JS
+  // mask can steal focus so the submit goes out empty (and wrong).
+  let held = await input.inputValue().catch(() => '');
+  if (norm(held) !== norm(word)) {
+    await dismissDialogs(page);
+    await input.click({ force: true }).catch(() => {});
+    await input.fill('').catch(() => {});
+    await input.pressSequentially(word, { delay: 60 + Math.random() * 70 }).catch(() => {});
+    await sleep(300);
+    held = await input.inputValue().catch(() => '');
+  }
+  if (norm(held) !== norm(word)) emit('warn', `Writing field holds "${held}" instead of "${word}".`);
   const submitted = await page.evaluate(() => {
     const box = document.getElementById('answer-box');
     const usable = (b) => b && b.isConnected && !b.disabled && b.getAttribute('aria-disabled') !== 'true' &&
@@ -546,6 +597,17 @@ export async function runRealSession(ctx) {
         await humanPause(ctx, Math.max(2, Math.min(settings.ldMax, 8)));
         continue;
       }
+      if (state.kind === 'graded') {
+        // Membean is still showing the previous question's verdict - nudge
+        // Next/Continue and give it a moment instead of re-answering.
+        await page.evaluate(() => {
+          const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+          const b = [...document.querySelectorAll('#next-btn, button.next, .next-btn, #next-button')].find(vis);
+          if (b) b.click();
+        }).catch(() => {});
+        await sleep(900);
+        continue;
+      }
       if (state.kind === 'done') {
         if (state.onBreak && answered < total) {
           // Mid-session break (not the end-of-session screen, which states the
@@ -610,8 +672,12 @@ export async function runRealSession(ctx) {
       await humanPause(ctx, settings.qdMin + Math.random() * (settings.qdMax - settings.qdMin));
       let ok = false;
       if (state.kind === 'writing') {
-        let word = lookupAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '));
-        let source = word ? 'bank' : null;
+        let word = state.audioWord || '';
+        let source = word ? 'audio' : null;
+        if (!word) {
+          word = lookupAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '));
+          source = word ? 'bank' : null;
+        }
         if (!word) {
           const html = await page.evaluate(() => (document.getElementById('section1') || {}).innerHTML ||
             (document.getElementById('review-wrapper') || {}).outerHTML ||
