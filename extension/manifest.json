@@ -4,13 +4,14 @@
   "version": "1.0.0",
   "description": "Highlights the correct answer on Membean training questions using your Detention server's answer bank (AI fallback supported).",
   "permissions": ["storage"],
+  "background": { "service_worker": "background.js" },
   "options_ui": { "page": "options.html" },
   "content_scripts": [
     {
       "matches": ["*://*.membean.com/*"],
       "js": ["content.js"],
       "css": ["content.css"],
-      "run_at": "document_idle"
+      "run_at": "document_end"
     }
   ]
 }

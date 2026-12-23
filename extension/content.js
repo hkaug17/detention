@@ -30,13 +30,18 @@ function clearHint() {
 }
 
 function parsePage() {
-  const qEl = document.querySelector(QUESTION_SEL);
-  if (!qEl) return null;
-  const all = [...document.querySelectorAll(CHOICE_SEL)]
-    .filter((el) => el !== qEl && !qEl.contains(el) && clean(el.innerText) && visible(el));
-  // If matches are nested, keep only the outermost element per choice.
-  const choices = all.filter((el) => !all.some((other) => other !== el && other.contains(el)));
-  if (choices.length < 2) return null;
+  const allChoices = [...document.querySelectorAll(CHOICE_SEL)]
+    .filter((el) => clean(el.innerText) && visible(el));
+  // Nested matches (e.g. a choice list whose container also matches): keep
+  // the innermost element per choice - that is the clickable option.
+  const choices = allChoices.filter((el) => !allChoices.some((other) => other !== el && el.contains(other)));
+  if (choices.length < 2 || choices.length > 10) return null;
+  // The question element must not contain the choices (some wrappers carry a
+  // question-ish class); prefer the innermost candidate.
+  const candidates = [...document.querySelectorAll(QUESTION_SEL)]
+    .filter((el) => clean(el.innerText) && !el.contains(choices[0]));
+  if (!candidates.length) return null;
+  const qEl = candidates.reduce((innermost, el) => (el.contains(innermost) ? innermost : el));
   return { qEl, choices, texts: choices.map((el) => clean(el.innerText)) };
 }
 

@@ -116,6 +116,7 @@ export default function apiRoutes(db) {
       const i = choices.findIndex((c) => c.toLowerCase().includes(String(answer).toLowerCase()));
       if (i >= 0) index = i;
     }
+    console.log(`[extension] user=${user.id} src=${source || 'none'} q=${qText.slice(0, 60)}`);
     res.json({ answer: answer || null, index, source });
   });
 
