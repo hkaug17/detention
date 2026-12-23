@@ -51,7 +51,8 @@ function wirePair(prefix, suffix) {
 // ---------- rendering ----------
 function settingsSummary(s) {
   if (!s) return '';
-  return `${s.duration} min | accuracy ${s.accMin}-${s.accMax}% | delays ${s.qdMin}-${s.qdMax}s / ${s.ldMin}-${s.ldMax}s`;
+  const mode = s.learnMode === 'minimized' ? 'minimized' : 'normal';
+  return `${s.duration} min | accuracy ${s.accMin}-${s.accMax}% | delays ${s.qdMin}-${s.qdMax}s / ${s.ldMin}-${s.ldMax}s | new words ${mode}`;
 }
 
 // ---------- assessments ----------
@@ -426,6 +427,7 @@ $('#sessionForm').addEventListener('submit', async (e) => {
       qdMax: Number($('#qdMax').value),
       ldMin: Number($('#ldMin').value),
       ldMax: Number($('#ldMax').value),
+      learnMode: $('#learnMode').value,
     };
     await api('/api/runs', { method: 'POST', body: JSON.stringify(body) });
     toast('Session queued - watch it on the right.');
@@ -510,6 +512,7 @@ $('#scheduleForm').addEventListener('submit', async (e) => {
       qdMax: Number($('#schedQdMax').value),
       ldMin: Number($('#schedLdMin').value),
       ldMax: Number($('#schedLdMax').value),
+      learnMode: $('#schedLearnMode').value,
       });
     }
     await api('/api/schedules', { method: 'POST', body: JSON.stringify(body) });

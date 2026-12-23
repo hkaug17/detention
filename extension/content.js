@@ -39,8 +39,23 @@ function parseMembean() {
   const mc = document.getElementById('choice-section');
   if (learn) {
     const marked = [...document.querySelectorAll('li.choice.answer')].filter(visible);
-    if (!marked.length) return null;
-    return { qEl: q || learn, choices: marked, texts: marked.map((el) => clean(el.textContent)), dvs: [], html: '', key: clean((q || learn).textContent).slice(0, 100), phase: 'learning' };
+    if (marked.length) {
+      return { qEl: q || learn, choices: marked, texts: marked.map((el) => clean(el.textContent)), dvs: [], html: '', key: clean((q || learn).textContent).slice(0, 100), phase: 'learning' };
+    }
+    // New word: the Context Memlet quiz is unanswered - resolve it like a
+    // regular question by falling through to the multiple-choice branch.
+  }
+  const spellBox = document.getElementById('wordspell');
+  if (spellBox) {
+    const inp = document.getElementById('choice');
+    if (inp && visible(inp)) {
+      // Word-intro "spell the word" screen: Membean leaks the word in the
+      // pronounce link's audio path (audio/words/<voice>-<word>).
+      const snd = document.getElementById('pronounce-sound');
+      const p = snd ? (snd.getAttribute('path') || '') : '';
+      const word = clean(p.split('/').pop().replace(/^[a-z]+-/, ''));
+      return { qEl: inp, choices: [inp], texts: [], dvs: [], html: '', key: 'spell:' + word, phase: 'spell', word };
+    }
   }
   if (write) {
     if (!q || !q.textContent.trim()) return null;
@@ -121,7 +136,16 @@ async function scan() {
   if (key === lastQuestionKey) return;
   clearHint();
   lastQuestionKey = key;
-  if (!cfg.enabled || !cfg.server || !cfg.token) return;
+  if (!cfg.enabled) return;
+  if (parsed.phase === 'spell') {
+    // Show the exact spelling on the word-intro input - no server call needed.
+    if (parsed.word) {
+      showHint(parsed.choices[0], { source: 'spell' }, parsed.word);
+      hinted = [parsed.choices[0]];
+    }
+    return;
+  }
+  if (!cfg.server || !cfg.token) return;
   // Learning pages: Membean itself marks the correct choice (li.choice.answer).
   if (parsed.phase === 'learning') {
     for (const el of parsed.choices) {

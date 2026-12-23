@@ -23,6 +23,7 @@ export function parseSettings(b = {}) {
   out.ldMin = Math.round(num(b.ldMin, 0, 240, 'Learning-page delay'));
   out.ldMax = Math.round(num(b.ldMax, 0, 240, 'Learning-page delay'));
   if (out.ldMin > out.ldMax) throw new Error('Learning-page delay min must be at most its max.');
+  out.learnMode = String(b.learnMode || 'normal') === 'minimized' ? 'minimized' : 'normal';
   return out;
 }
 

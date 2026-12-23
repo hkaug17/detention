@@ -67,6 +67,16 @@
             </div>
           </div>
 
+          <div class="pair">
+            <div class="pair-head"><label>New words</label><span class="muted small">what the bot does when Membean introduces a brand-new word</span></div>
+            <div class="pair-inputs">
+              <select id="learnMode">
+                <option value="normal">Study them (answer the word-page quiz)</option>
+                <option value="minimized">Minimize (check "I Know This" and move on)</option>
+              </select>
+            </div>
+          </div>
+
           <div class="form-error" id="sessionError"></div>
           <button class="btn wide" type="submit">Run now</button>
         </form>
@@ -189,6 +199,12 @@
             <div><label>Answer delay max</label><input id="schedQdMax" type="number" min="0" max="20" step="0.5" value="20"></div>
             <div><label>Learn dwell min</label><input id="schedLdMin" type="number" min="0" max="240" step="5" value="30"></div>
             <div><label>Learn dwell max</label><input id="schedLdMax" type="number" min="0" max="240" step="5" value="90"></div>
+            <div><label>New words</label>
+              <select id="schedLearnMode">
+                <option value="normal">Study</option>
+                <option value="minimized">Minimize</option>
+              </select>
+            </div>
           </div>
           </div>
 

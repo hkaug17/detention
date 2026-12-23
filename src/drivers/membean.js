@@ -82,7 +82,22 @@ async function questionState(page) {
     const learn = document.getElementById('context-paragraph');
     const write = document.getElementById('answer-box');
     const mc = document.getElementById('choice-section');
-    if (learn) return { kind: 'learning', text: (q ? q.textContent : '').trim() };
+    const spellBox = document.getElementById('wordspell');
+    if (spellBox && write && spellBox.getClientRects().length > 0) {
+      // Word-intro "spell the word" screen. Membean leaks the word in the
+      // pronounce link's audio path (audio/words/<voice>-<word>).
+      const snd = document.getElementById('pronounce-sound');
+      const p = snd ? (snd.getAttribute('path') || '') : '';
+      const word = p.split('/').pop().replace(/^[a-z]+-/, '').trim();
+      return { kind: 'spell', word, text: '' };
+    }
+    if (learn) {
+      return {
+        kind: 'learning',
+        text: (q ? q.textContent : '').trim(),
+        word: ((document.querySelector('h1') || {}).textContent || '').trim(),
+      };
+    }
     if (write) return { kind: 'writing', text: (q ? q.textContent : '').trim() };
     if (mc) {
       return {
@@ -97,8 +112,9 @@ async function questionState(page) {
         })),
       };
     }
-    if (/take a break|time is up|session (is )?(complete|over|ended)/i.test(document.body.innerText)) {
-      return { kind: 'done', text: '' };
+    const bodyText = document.body.innerText || '';
+    if (/take a break|time is up|session (is )?(complete|over|ended)/i.test(bodyText)) {
+      return { kind: 'done', text: '', onBreak: /take a break/i.test(bodyText) };
     }
     return null;
   });
@@ -114,36 +130,155 @@ async function waitForQuestion(page, timeoutMs) {
   return null;
 }
 
-// Dismiss Membean's "unanswered quiz" dialog if it popped up.
-async function dismissUnansweredDialog(page) {
-  await page.evaluate(() => {
+// Close Membean's modal dialogs: the "unanswered quiz" nag and the
+// "previous answer didn't go through" retry prompt.
+async function dismissDialogs(page) {
+  return page.evaluate(() => {
     const dialog = [...document.querySelectorAll('.ui-dialog')]
-      .find((d) => /unanswered quiz/i.test(d.textContent || '') && d.getClientRects().length > 0);
-    if (!dialog) return;
-    const ok = [...dialog.querySelectorAll('button')]
-      .find((b) => (b.textContent || '').trim().toLowerCase() === 'ok');
-    if (ok) ok.click();
-  }).catch(() => {});
+      .find((d) => /unanswered quiz|didn.t go through|please try again/i.test(d.textContent || '') && d.getClientRects().length > 0);
+    if (!dialog) return 'none';
+    const btn = [...dialog.querySelectorAll('button')]
+      .find((b) => /ok|try again/i.test((b.textContent || '').trim())) || dialog.querySelector('button');
+    if (btn) { btn.click(); return 'closed'; }
+    return 'none';
+  }).catch(() => '');
 }
 
-// Learning pages: Membean marks the right choice with li.choice.answer.
-async function answerLearning(page, ctx, settings, emit) {
-  await dismissUnansweredDialog(page);
-  const ans = page.locator('li.choice.answer').first();
-  if ((await ans.count()) === 0 || !(await ans.isVisible().catch(() => false))) return false;
-  await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 3)));
-  await ans.click().catch(() => {});
-  // Walk past the explanation with the Next button until the page changes.
-  for (let i = 0; i < 6; i++) {
+// Walk past the word-page panels (definition, memory hook, word theater...)
+// with the Next/Wait button until the page changes.
+async function walkLearnPages(page, ctx) {
+  for (let i = 0; i < 10; i++) {
     await sleep(900);
     if (ctx.shouldCancel()) throw cancelError();
-    if (!(await page.locator('#context-paragraph').count())) return true;
+    if (!(await page.locator('#context-paragraph').count())) return;
+    await dismissDialogs(page);
     const next = page.locator('#next-btn, button.next, .next-btn, #next-button').first();
     if ((await next.count()) > 0 && (await next.isVisible().catch(() => false))) {
       await next.click().catch(() => {});
+      continue;
     }
+    await page.evaluate(() => {
+      const btns = [...document.querySelectorAll('button, input[type=submit]')].filter((el) => el.getClientRects().length);
+      const n = btns.find((el) => /^(next|wait\.\.\.)$/i.test((el.textContent || el.value || '').trim()));
+      if (n) n.click();
+    }).catch(() => {});
   }
-  return true;
+}
+
+// Learning/word pages: review variants carry Membean's marked choice; brand
+// new words carry an unanswered Context Memlet quiz that the driver answers
+// itself (answer bank -> StudyOutlaws solver -> AI), just like a question.
+async function answerLearning(page, ctx, settings, emit) {
+  await dismissDialogs(page);
+  const st = await page.evaluate(() => {
+    const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const marked = [...document.querySelectorAll('li.choice.answer')].filter(vis);
+    const items = [...document.querySelectorAll('#choice-section li.choice')].filter((el) => (el.textContent || '').trim() && vis(el));
+    const ikt = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].find((el) => vis(el) &&
+      /i\s*know\s*this|ikt/i.test(`${el.id} ${el.className} ${el.getAttribute('aria-label') || ''} ${((el.closest('label') || el.parentElement || {}).textContent || '')}`));
+    return {
+      word: ((document.querySelector('h1') || {}).textContent || '').trim(),
+      qText: ((document.querySelector('h3.question') || {}).textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100),
+      html: (document.getElementById('section1') || {}).innerHTML || '',
+      markedCount: marked.length,
+      items: items.map((el) => ({ text: (el.textContent || '').trim(), dv: el.getAttribute('data-value'), notSure: /i.m not sure/i.test(el.textContent || '') })),
+      hasIkt: !!ikt,
+    };
+  });
+
+  // Minimized learning: on brand-new words, check "I Know This" and move on.
+  if (settings.learnMode === 'minimized' && st.hasIkt && !st.markedCount) {
+    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 2)));
+    await page.evaluate(() => {
+      const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      const cb = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].find((el) => vis(el) &&
+        /i\s*know\s*this|ikt/i.test(`${el.id} ${el.className} ${el.getAttribute('aria-label') || ''} ${((el.closest('label') || el.parentElement || {}).textContent || '')}`));
+      if (cb && !cb.checked) cb.click();
+    }).catch(() => {});
+    emit('info', 'Minimized learning: checked "I Know This" and moved on.');
+    await walkLearnPages(page, ctx);
+    return 'correct';
+  }
+
+  // Review variant: Membean marks the right choice itself - click it.
+  if (st.markedCount) {
+    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 3)));
+    await page.locator('li.choice.answer').first().click().catch(() => {});
+    await walkLearnPages(page, ctx);
+    return 'correct';
+  }
+
+  // New word: answer the embedded Context Memlet quiz.
+  if (st.items.length >= 2) {
+    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 3)));
+    const texts = st.items.map((c) => c.text);
+    let answerText = lookupAnswer(st.qText);
+    let source = answerText ? 'bank' : null;
+    if (!answerText) {
+      const solved = await solveStudyOutlaws(st.html, 'auto_answer');
+      if (solved) {
+        answerText = solved;
+        source = 'solver';
+      }
+    }
+    if (!answerText && aiConfigured()) {
+      const ai = await aiAnswer(st.qText, texts);
+      if (ai) {
+        answerText = ai;
+        source = 'ai';
+      }
+    }
+    let index = -1;
+    if (answerText != null) {
+      // The solver usually returns the choice index; memlet quiz choices carry
+      // no data-value, so accept a numeric answer directly, then dv, then text.
+      if (/^\d+$/.test(String(answerText)) && Number(answerText) >= 0 && Number(answerText) < texts.length) {
+        index = Number(answerText);
+      } else {
+        index = st.items.findIndex((c) => c.dv !== null && c.dv !== '' && String(c.dv) === String(answerText));
+        if (index === -1) {
+          index = texts.findIndex((t) => norm(t) === norm(answerText) || norm(t).includes(norm(answerText)) || norm(answerText).includes(norm(t)));
+        }
+      }
+    }
+    if (index !== -1 && texts[index] && st.items[index] && st.items[index].notSure) index = -1;
+    const nsIndex = st.items.findIndex((c) => c.notSure);
+    let pick;
+    if (index >= 0) {
+      pick = index;
+    } else if (nsIndex >= 0) {
+      pick = nsIndex;
+      emit(`No answer for the word-page quiz on "${st.word || st.qText}"; choosing "I'm not sure".`);
+    } else {
+      pick = Math.floor(Math.random() * st.items.length);
+      emit(`No answer for the word-page quiz on "${st.word || st.qText}"; guessing.`);
+    }
+    if (source === 'solver') emit(`Solved the word-page quiz on "${st.word}" via StudyOutlaws.`);
+    await page.locator('#choice-section li.choice').nth(pick).click().catch(() => {});
+    const deadline = Date.now() + 6000;
+    let verdict = 'none';
+    while (Date.now() < deadline) {
+      await sleep(300);
+      verdict = await page.evaluate(() => {
+        const el = document.querySelector('#choice-section li.choice.correct, #choice-section li.choice.wrong');
+        if (el && el.classList.contains('correct')) return 'correct';
+        if (el && el.classList.contains('wrong')) return 'wrong';
+        return document.getElementById('context-paragraph') ? 'pending' : 'advanced';
+      }).catch(() => 'pending');
+      if (verdict !== 'pending') break;
+    }
+    emit(`Word-page quiz on "${st.word || '(unknown word)'}" (${source || 'no source'}): -> "${texts[pick] || '?'}" = ${verdict}`);
+    if (verdict === 'correct' && source !== 'bank' && st.qText && st.items[pick] && !st.items[pick].notSure) {
+      recordAnswer(st.qText, texts[pick]);
+    }
+    if (verdict === 'wrong') emit(`Missed the word-page quiz on "${st.word}".`);
+    await walkLearnPages(page, ctx);
+    return verdict === 'wrong' ? 'wrong' : 'correct';
+  }
+
+  // Nothing interactable on this panel - walk forward instead of spinning.
+  await walkLearnPages(page, ctx);
+  return false;
 }
 
 // Writing questions: type the word, submit, and tap Next if it shows up.
@@ -187,8 +322,8 @@ async function answerWriting(page, word, ctx, emit) {
 async function answerMultipleChoice(page, state, settings, plan, answered, emit) {
   let { choices, html, text: qRaw } = state;
   // The choices can render before h3.question has text - wait for it briefly.
-  for (let i = 0; i < 4 && !qRaw; i++) {
-    await sleep(600);
+  for (let i = 0; i < 10 && !qRaw; i++) {
+    await sleep(500);
     const fresh = await questionState(page);
     if (fresh && fresh.kind === 'multiple_choice' && fresh.text) {
       choices = fresh.choices;
@@ -233,15 +368,26 @@ async function answerMultipleChoice(page, state, settings, plan, answered, emit)
   if (miss) {
     const wrong = viable.filter(({ i }) => i !== index);
     pick = wrong.length ? wrong[Math.floor(Math.random() * wrong.length)].i : viable[0].i;
+  } else if (index >= 0) {
+    pick = index;
   } else {
-    pick = index >= 0 ? index : viable[Math.floor(Math.random() * viable.length)].i;
-    if (index === -1) emit(`No answer source for "${qText}"; picking a choice at random.`);
+    const notSurePick = choices.map((c, i) => ({ c, i })).find(({ c }) => notSure(c));
+    if (notSurePick) {
+      pick = notSurePick.i;
+      emit(`No answer source for "${qText}"; choosing "I'm not sure".`);
+    } else {
+      pick = viable[Math.floor(Math.random() * viable.length)].i;
+      emit(`No answer source for "${qText}"; picking a choice at random.`);
+    }
   }
   const target = page.locator('#choice-section li.choice').nth(pick);
   await target.click().catch(() => {});
+  const clickTime = Date.now();
+  let recovered = false;
   // Verdict: Membean flags h1.correct / h1.incorrect; otherwise the page moves on.
   let verdict = 'none';
-  const deadline = Date.now() + 6000;
+  let deadline = Date.now() + 6000;
+  let reclicked = false;
   while (Date.now() < deadline) {
     await sleep(300);
     verdict = await page.evaluate(() => {
@@ -251,13 +397,24 @@ async function answerMultipleChoice(page, state, settings, plan, answered, emit)
       return document.getElementById('choice-section') ? 'pending' : 'advanced';
     }).catch(() => 'pending');
     if (verdict !== 'pending') break;
+    if (!recovered && Date.now() - clickTime > 3000 && (await dismissDialogs(page)) === 'closed') {
+      // "Your previous answer didn't go through" - dismiss and re-submit.
+      recovered = true;
+      await target.click().catch(() => {});
+    } else if (recovered && Date.now() - clickTime > 6000 && !reclicked) {
+      // No verdict at all - the click likely missed a re-rendered list.
+      reclicked = true;
+      deadline = Date.now() + 5000;
+      await target.click().catch(() => {});
+    }
   }
   if (verdict === 'correct' && source !== 'bank' && choices[pick] && !notSure(choices[pick])) {
-    recordAnswer(qText, choices[pick].text);
+    if (qText) recordAnswer(qText, choices[pick].text);
   }
   if (source === 'solver') emit(`Solved via StudyOutlaws: "${qText}"`);
   if (verdict === 'incorrect') emit(`Answered wrong on purpose: "${qText}"`);
-  return true;
+  emit(`MC ${verdict}: "${qText}" -> "${choices[pick] ? choices[pick].text : '?'}"`);
+  return verdict === 'incorrect' || verdict === 'pending' ? 'wrong' : 'correct';
 }
 
 export async function runRealSession(ctx) {
@@ -297,6 +454,10 @@ export async function runRealSession(ctx) {
       }
       await page.goto(`${BASE}/training_sessions/new`, { waitUntil: 'domcontentloaded', timeout: 30000 });
       await sleep(2000);
+      // The Welcome/interstitial screen can delay the duration picker for a while.
+      for (let i = 0; i < 20 && (await page.locator('input[id$="_min_"]').count()) === 0; i++) {
+        await sleep(1500);
+      }
       const btn = page.locator(SEL.durationInput(duration)).first();
       if ((await btn.count()) === 0) {
         const all = [5, 10, 15, 20, 25, 30, 35, 45, 60];
@@ -327,11 +488,32 @@ export async function runRealSession(ctx) {
           emit('warn', 'Membean ended the session (time up) before the full plan ran.');
           break;
         }
-        await dismissUnansweredDialog(page);
+        await dismissDialogs(page);
         await humanPause(ctx, Math.max(2, Math.min(settings.ldMax, 8)));
         continue;
       }
       if (state.kind === 'done') {
+        if (state.onBreak && answered < total) {
+          // Mid-session break (not the end-of-session screen, which states the
+          // session length): wait it out instead of ending the session early.
+          const breakMins = await page.evaluate(() => {
+            const m = /for (\d+) minutes?/.exec((document.body.innerText || '').slice(0, 600));
+            return m ? Number(m[1]) : 0;
+          }).catch(() => 0);
+          const isSessionEnd = breakMins > 0 && breakMins >= duration;
+          if (!isSessionEnd) {
+            emit('info', 'Membean break - waiting it out.');
+            const until = Date.now() + 240000;
+            let moved = false;
+            while (Date.now() < until) {
+              if (shouldCancel()) throw cancelError();
+              await sleep(2500);
+              const s = await questionState(page);
+              if (!s || s.kind !== 'done') { moved = true; break; }
+            }
+            if (moved) continue;
+          }
+        }
         emit('warn', 'Membean ended the session (time up) before the full plan ran.');
         const stop = page.locator('#Click_me_to_stop').first();
         if ((await stop.count()) > 0) {
@@ -340,13 +522,34 @@ export async function runRealSession(ctx) {
         }
         break;
       }
+      if (state.kind === 'spell') {
+        // Word-intro "spell the word you saw" screen: type the word (Membean
+        // leaks it in the pronounce link's audio path) instead of passing.
+        await humanPause(ctx, Math.max(2, settings.qdMin + Math.random() * Math.max(2, settings.qdMax - settings.qdMin)));
+        const word = String(state.word || '').trim();
+        if (word) {
+          emit('info', `Typing the spelling of "${word}" on the word-intro screen.`);
+          const input = page.locator('#choice').first();
+          await input.click().catch(() => {});
+          await input.pressSequentially(word, { delay: 60 + Math.random() * 70 }).catch(() => {});
+          await sleep(400);
+          await page.keyboard.press('Enter').catch(() => {});
+          await sleep(2500);
+        }
+        const still = await questionState(page);
+        if (still && still.kind === 'spell') {
+          await page.evaluate(() => { const p = document.getElementById('pass'); if (p) p.click(); }).catch(() => {});
+          await sleep(1200);
+        }
+        continue;
+      }
       if (state.kind === 'learning') {
-        const ok = await answerLearning(page, ctx, settings, emit);
-        if (ok) {
-          correct++;
+        const res = await answerLearning(page, ctx, settings, emit);
+        if (res) {
           answered++;
+          if (res === 'correct') correct++;
           progress({ answered, total, correct, phase: 'training' });
-          emit('info', `Learning page answered (marked choice). ${answered}/${total}`);
+          emit('info', `Word page handled (${res}). ${answered}/${total}`);
         }
         continue;
       }
@@ -369,6 +572,8 @@ export async function runRealSession(ctx) {
           ok = await answerWriting(page, word, ctx, emit);
           if (ok) {
             correct++;
+            answered++;
+            progress({ answered, total, correct, phase: 'training' });
             recordAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '), word);
           }
         }
@@ -376,6 +581,7 @@ export async function runRealSession(ctx) {
         ok = await answerMultipleChoice(page, state, settings, plan, answered, (m) => emit('info', m));
         if (ok) {
           answered++;
+          if (ok === 'correct') correct++;
           progress({ answered, total, correct, phase: 'training' });
         }
       }

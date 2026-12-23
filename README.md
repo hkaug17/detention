@@ -82,10 +82,23 @@ Membean has no public API and undocumented markup, so its DOM selectors
 account. It logs in, picks the closest offered session length, dwells on
 learning pages, and answers with the planned accuracy. Answer resolution
 (which choice is correct) works like this: the verified answer bank first
-(`data/answer-bank.json`, question -> correct answer), then an optional AI
-fallback (`AI_API_KEY` with any OpenAI-compatible API, `AI_BASE_URL`,
-`AI_MODEL`), then a default choice. The driver banks answers the page marks
-correct, so the bank grows as sessions run - "verified answers first, then AI".
+(`data/answer-bank.json`, question -> correct answer), then the StudyOutlaws
+solver, then an optional AI fallback (`AI_API_KEY` with any OpenAI-compatible
+API, `AI_BASE_URL`, `AI_MODEL`), then "I'm not sure" instead of a blind guess.
+The driver banks answers the page marks correct, so the bank grows as sessions
+run - "verified answers first, then solver/AI".
+
+The driver also handles the word pages themselves: it answers the unanswered
+Context Memlet quiz on brand-new words (same bank -> solver -> AI order), and
+on the "Spell the word you saw" intro it types the correct spelling (Membean
+leaks the word in the pronounce link's audio path). The "New words" setting on
+the Run/Schedule forms controls this: *Study* (normal) or *Minimize* - check
+"I Know This" on every new word and move on, so the session mostly cycles old
+words (Membean's trainer still picks which words appear; this just skips the
+study pages). Sessions are also kept "clean" for Membean's dubious-minute
+detection: human-like randomized dwell times, no long inactive stretches
+(breaks are waited out, spell screens are interacted with), sessions end
+gracefully, and unresolved questions never get random-clicked.
 
 Assessment sessions on the live driver are **scaffolded but not verified yet**:
 `listRealAssessments` scrapes `/assessments` with a best-effort selector and
@@ -107,8 +120,9 @@ the AI fallback if `AI_API_KEY` is set.
    both from the dashboard: Settings -> "Membean answer hints".
 3. Start a Membean training session - the correct choice gets a green outline
    (bank hit), blue for a solver or AI answer, and learning pages highlight the
-   choice Membean itself marks. Writing questions show the answer word on the
-   input box.
+   choice Membean itself marks. Writing and fill-in-the-blank questions show
+   the answer word on the input box, and the "Spell the word you saw" intro
+   shows the exact spelling on the input too.
 
 Note: if your server URL is a `localhost` address, Chrome asks once for
 "local network access" - click Allow. Pointing the extension at your public
