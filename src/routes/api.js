@@ -59,7 +59,7 @@ export default function apiRoutes(db) {
   // ---- state (single poll for the whole dashboard) ----
   r.get('/state', (req, res) => {
     const userId = res.locals.user.id;
-    const u = db.prepare('SELECT email, plan, discord_webhook FROM users WHERE id = ?').get(userId);
+    const u = db.prepare('SELECT email, plan, discord_webhook, display_name FROM users WHERE id = ?').get(userId);
     const accounts = db.prepare(`
       SELECT id, label, username, status, last_error, in_use, created_at
       FROM accounts WHERE user_id = ? ORDER BY id`).all(userId);
@@ -105,7 +105,7 @@ export default function apiRoutes(db) {
       settings: safeParse(row.settings),
     }));
     res.json({
-      user: { email: u.email, plan: roleOf(u.plan), discordWebhook: u.discord_webhook || '' },
+      user: { email: u.email, plan: roleOf(u.plan), discordWebhook: u.discord_webhook || '', displayName: u.display_name || '' },
       driver: String(process.env.DETENTION_REAL_DRIVER || '') === '1' ? 'live' : 'simulator',
       accounts, runs, schedules,
       usage: {
@@ -302,28 +302,75 @@ export default function apiRoutes(db) {
     if (hook && !LIMITS[roleOf(res.locals.user.plan)].discord) {
       return res.status(400).json({ error: 'Discord notifications need the Full plan (or Owner).' });
     }
-    db.prepare('UPDATE users SET discord_webhook = ? WHERE id = ?').run(hook || null, res.locals.user.id);
+    const displayName = String(req.body.displayName || '').trim().slice(0, 40);
+    db.prepare('UPDATE users SET discord_webhook = ?, display_name = ? WHERE id = ?')
+      .run(hook || null, displayName || null, res.locals.user.id);
     res.json({ ok: true });
   });
 
   // ---- owner admin ----
   r.get('/admin/users', (req, res) => {
     if (roleOf(res.locals.user.plan) !== 'owner') return res.status(403).json({ error: 'Owners only.' });
+    const today = new Date().toISOString().slice(0, 10);
     const users = db.prepare(`
-      SELECT u.id, u.email, u.plan, u.created_at,
+      SELECT u.id, u.email, u.plan, u.created_at, u.display_name,
         (SELECT COUNT(*) FROM accounts a WHERE a.user_id = u.id) AS accounts,
-        (SELECT COUNT(*) FROM runs r WHERE r.user_id = u.id) AS runs
-      FROM users u ORDER BY u.id`).all();
+        (SELECT COUNT(*) FROM runs r WHERE r.user_id = u.id) AS runs,
+        (SELECT COUNT(*) FROM runs r WHERE r.user_id = u.id AND substr(r.created_at, 1, 10) = ?) AS runs_today,
+        (SELECT COUNT(*) FROM schedules s WHERE s.user_id = u.id) AS schedules,
+        (SELECT MAX(r.created_at) FROM runs r WHERE r.user_id = u.id) AS last_run_at
+      FROM users u ORDER BY u.id`).all(today);
     res.json({
       users: users.map((x) => ({
         id: Number(x.id),
         email: x.email,
         plan: roleOf(x.plan),
+        displayName: x.display_name || '',
         createdAt: x.created_at,
         accounts: Number(x.accounts),
         runs: Number(x.runs),
+        runsToday: Number(x.runs_today),
+        schedules: Number(x.schedules),
+        lastRunAt: x.last_run_at || null,
       })),
     });
+  });
+
+  r.get('/admin/overview', (req, res) => {
+    if (roleOf(res.locals.user.plan) !== 'owner') return res.status(403).json({ error: 'Owners only.' });
+    const today = new Date().toISOString().slice(0, 10);
+    const totals = {
+      users: Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n),
+      accounts: Number(db.prepare('SELECT COUNT(*) AS n FROM accounts').get().n),
+      runs: Number(db.prepare('SELECT COUNT(*) AS n FROM runs').get().n),
+      runsToday: Number(db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE substr(created_at, 1, 10) = ?`).get(today).n),
+      activeSchedules: Number(db.prepare('SELECT COUNT(*) AS n FROM schedules WHERE active = 1').get().n),
+      completed: Number(db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'completed'`).get().n),
+      failed: Number(db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'failed'`).get().n),
+    };
+    let minutesTrained = 0;
+    for (const row of db.prepare(`SELECT result FROM runs WHERE status = 'completed' AND result IS NOT NULL`).all()) {
+      const result = safeParse(row.result);
+      if (result && Number.isFinite(result.minutes)) minutesTrained += result.minutes;
+    }
+    totals.minutesTrained = minutesTrained;
+    const recent = db.prepare(`
+      SELECT r.id, r.status, r.source, r.created_at, r.result, u.email
+      FROM runs r LEFT JOIN users u ON u.id = r.user_id
+      ORDER BY r.id DESC LIMIT 10`).all()
+      .map((row) => {
+        const result = safeParse(row.result) || {};
+        return {
+          id: Number(row.id),
+          email: row.email || '(deleted account)',
+          status: row.status,
+          source: row.source,
+          createdAt: row.created_at,
+          minutes: Number.isFinite(result.minutes) ? result.minutes : null,
+          accuracy: Number.isFinite(result.accuracy) ? result.accuracy : null,
+        };
+      });
+    res.json({ totals, recent });
   });
 
   r.post('/admin/users/:id/role', (req, res) => {

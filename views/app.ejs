@@ -1,6 +1,7 @@
 <%- include('partials/head') %>
 <%- include('partials/header') %>
 <main class="container app-main">
+  <div class="greeting" id="greeting"></div>
   <div class="driver-banner" id="driverBanner"></div>
   <div class="role-banner" id="roleBanner"></div>
 
@@ -123,16 +124,21 @@
       <div class="card">
         <h2>Discord notifications</h2>
         <form id="settingsForm" class="row-form" novalidate>
+          <input id="displayNameInput" type="text" placeholder="Display name (how we greet you)" maxlength="40">
           <input id="webhookInput" type="url" placeholder="https://discord.com/api/webhooks/...">
           <button class="btn" type="submit">Save</button>
         </form>
         <div class="form-error" id="settingsError"></div>
-        <div class="muted small">Optional. Detention pings the webhook when sessions start and finish.</div>
+        <div class="muted small">Optional. Your display name is used in the greeting; the webhook gets pings when sessions start and finish.</div>
       </div>
 
       <div class="card hidden" id="ownerCard">
-        <h2>Owner &middot; users</h2>
+        <h2>Owner &middot; oversight</h2>
+        <div id="ownerStats" class="stat-grid"></div>
+        <h3 class="subhead">Users</h3>
         <div id="userList" class="account-list"></div>
+        <h3 class="subhead">Recent sessions (all users)</h3>
+        <div id="recentRuns"></div>
         <div class="muted small">Change a user's plan between Free, Full, and Owner. You cannot change your own role.</div>
       </div>
 

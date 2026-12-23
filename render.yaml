@@ -23,6 +23,8 @@ services:
         value: 2
       - key: OWNER_EMAILS
         value: hkaug17@gmail.com
+      - key: OWNER_NAME
+        value: Haris
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET

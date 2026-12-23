@@ -177,13 +177,55 @@ function renderDriver() {
   }
 }
 
+function renderGreeting() {
+  const h = new Date().getHours();
+  const g = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const name = String(state.user.displayName || state.user.email.split('@')[0] || 'there').trim();
+  $('#greeting').textContent = `${g}, ${name}.`;
+}
+
+function renderOwnerStats() {
+  const el = $('#ownerStats');
+  if (!el) return;
+  if (state.user.plan !== 'owner' || !state.adminOverview) { el.innerHTML = ''; return; }
+  const t = state.adminOverview.totals;
+  const successRate = t.runs ? Math.round((t.completed / t.runs) * 100) + '%' : '-';
+  el.innerHTML = [
+    ['Users', t.users], ['Accounts', t.accounts], ['Sessions', t.runs],
+    ['Today', t.runsToday], ['Active schedules', t.activeSchedules],
+    ['Success rate', successRate], ['Minutes trained', t.minutesTrained],
+  ].map(([k, v]) => `<div class="stat-tile"><div class="stat-v">${esc(v)}</div><div class="stat-k">${esc(k)}</div></div>`).join('');
+}
+
+function renderRecent() {
+  const el = $('#recentRuns');
+  if (!el) return;
+  if (state.user.plan !== 'owner' || !state.adminOverview) { el.innerHTML = ''; return; }
+  const rows = state.adminOverview.recent || [];
+  el.innerHTML = rows.length ? rows.map((r) => {
+    const chip = STATUS_CHIP[r.status] || ['dim', r.status];
+    const bits = [];
+    if (r.minutes != null) bits.push(r.minutes + ' min');
+    if (r.accuracy != null) bits.push(r.accuracy + '%');
+    return `<div class="recent-row">
+      <span class="rid">#${r.id}</span>
+      <span>${esc(r.email)}</span>
+      <span class="chip ${chip[0]}">${chip[1]}</span>
+      <span class="muted small">${bits.join(' | ')}${bits.length ? ' | ' : ''}${fmtDT(r.createdAt)}</span>
+    </div>`;
+  }).join('') : '<div class="empty">No sessions yet.</div>';
+}
+
 function renderSettings() {
   const input = $('#webhookInput');
   if (document.activeElement !== input) input.value = state.user.discordWebhook || '';
+  const nameInput = $('#displayNameInput');
+  if (nameInput && document.activeElement !== nameInput) nameInput.value = state.user.displayName || '';
 }
 
 function render() {
   if (!state) return;
+  renderGreeting();
   renderDriver();
   renderRole();
   renderAccounts();
@@ -191,6 +233,8 @@ function render() {
   renderRuns();
   renderSettings();
   renderUsers();
+  renderOwnerStats();
+  renderRecent();
 }
 
 async function refresh() {
@@ -198,6 +242,7 @@ async function refresh() {
     state = await api('/api/state');
     if (state.user.plan === 'owner') {
       try { state.adminUsers = (await api('/api/admin/users')).users; } catch { state.adminUsers = null; }
+      try { state.adminOverview = await api('/api/admin/overview'); } catch { state.adminOverview = null; }
     }
     render();
   } catch (e) {
@@ -368,7 +413,7 @@ $('#settingsForm').addEventListener('submit', async (e) => {
   try {
     await api('/api/settings', {
       method: 'POST',
-      body: JSON.stringify({ discordWebhook: $('#webhookInput').value }),
+      body: JSON.stringify({ discordWebhook: $('#webhookInput').value, displayName: $('#displayNameInput').value }),
     });
     toast('Settings saved.');
     await refresh();

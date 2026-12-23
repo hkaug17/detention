@@ -85,11 +85,15 @@ export function initDb() {
     CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, id);
     CREATE INDEX IF NOT EXISTS idx_logs_run ON run_logs(run_id, id);
   `);
+  try { db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch {}
   // Normalize legacy plan values and grant Owner to OWNER_EMAILS.
   const owners = ownerEmails();
   if (owners.length) {
     db.prepare(`UPDATE users SET plan = 'owner' WHERE lower(email) IN (${owners.map(() => '?').join(', ')})`)
       .run(...owners);
+    const ownerName = String(process.env.OWNER_NAME || 'Haris').trim() || 'Haris';
+    db.prepare(`UPDATE users SET display_name = ? WHERE lower(email) IN (${owners.map(() => '?').join(', ')}) AND (display_name IS NULL OR display_name = '')`)
+      .run(ownerName, ...owners);
   }
   db.prepare(`UPDATE users SET plan = 'free' WHERE plan NOT IN ('free', 'full', 'owner')`).run();
   return db;

@@ -106,9 +106,14 @@ windows follow the server clock.
 Limits are enforced server-side in `src/plans.js` (edit the LIMITS table to
 change them). Anyone whose email is in `OWNER_EMAILS` (comma-separated,
 default `hkaug17@gmail.com`) becomes Owner automatically on register or sign
-in. Owners get a "users" panel on the dashboard where they can switch anyone
-between Free, Full, and Owner (owners cannot demote themselves, which
-prevents locking yourself out).
+in. The Owner's display name comes from `OWNER_NAME` (default `Haris`) and is
+used in the dashboard's time-of-day greeting ("Good morning, Haris"), which
+every signed-in user sees for their own name (users can set their own display
+name in Settings). Owners also get an oversight panel on the dashboard:
+site-wide stats (users, accounts, sessions, success rate, minutes trained),
+per-user detail (role, usage, last activity), role switching for anyone, and
+a live feed of recent sessions across all users. Owners cannot demote
+themselves, which prevents locking yourself out.
 
 ## Google sign-in setup
 

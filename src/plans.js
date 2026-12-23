@@ -21,10 +21,16 @@ export function ownerEmails() {
     .filter(Boolean);
 }
 
+export function ownerName() {
+  return String(process.env.OWNER_NAME || 'Haris').trim() || 'Haris';
+}
+
 export function syncOwnerRole(db, userId) {
   const u = db.prepare('SELECT email FROM users WHERE id = ?').get(Number(userId));
   if (u && ownerEmails().includes(String(u.email).toLowerCase())) {
     db.prepare("UPDATE users SET plan = 'owner' WHERE id = ?").run(Number(userId));
+    db.prepare("UPDATE users SET display_name = ? WHERE id = ? AND (display_name IS NULL OR display_name = '')")
+      .run(ownerName(), Number(userId));
     return 'owner';
   }
   return null;
