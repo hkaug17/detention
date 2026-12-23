@@ -6,11 +6,11 @@
 //    user's real browser and reuses its existing Membean session - no login.
 // Answers: StudyOutlaws solver (STUDYOUTLAWS_TOKEN, the same signed API their
 // extension uses) -> local answer bank -> AI fallback -> educated random.
-import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildPlan, cancelError } from './plan.js';
 import { aiAnswer, aiConfigured, flushBank, lookupAnswer, recordAnswer } from './answers.js';
+import { solveStudyOutlaws } from '../solver.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,37 +23,6 @@ const SEL = {
   durationInput: (m) => `input[id="${m}_min_"]`,
   done: '#done-btn',
 };
-
-// StudyOutlaws solve API (same endpoint/signature their extension uses).
-const SOLVE_URL = 'https://studyoutlaws.com/api/cheats/membean/solve';
-const SOLVE_KEY = Buffer.from([0x6d, 0x42, 0x6e, 0x5f, 0x39, 0x78, 0x4b, 0x70, 0x51, 0x32, 0x76, 0x4c]);
-
-function solveSignature(html, action) {
-  const body = html || '';
-  const p = body.length;
-  const s = body.slice(-12) + body.slice(0, 8);
-  const c = String.fromCharCode((p % 26) + 97);
-  const msg = p.toString(36) + c + action.charAt(0) + s + action.length;
-  return crypto.createHmac('sha256', SOLVE_KEY).update(msg).digest('hex').slice(0, 20);
-}
-
-async function solveStudyOutlaws(html, action) {
-  const token = String(process.env.STUDYOUTLAWS_TOKEN || '').trim();
-  if (!token || !html) return null;
-  try {
-    const res = await fetch(SOLVE_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ html, action, _v: solveSignature(html, action) }),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data && data.success ? String(data.result ?? '').trim() || null : null;
-  } catch {
-    return null;
-  }
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const norm = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();

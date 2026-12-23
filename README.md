@@ -97,15 +97,22 @@ simulator until a real account is used to verify the selectors.
 The `extension/` folder is a small Chrome extension that outlines the correct
 answer while a student trains in their own browser. It never clicks anything -
 the student still answers themselves. Answers come from the same source the
-server-side driver uses: the verified answer bank first, then the AI fallback
-if `AI_API_KEY` is set.
+server-side driver uses: the verified answer bank first, then the StudyOutlaws
+solver (the extension sends the page HTML, your server proxies the solve), then
+the AI fallback if `AI_API_KEY` is set.
 
 1. Load it: open `chrome://extensions`, enable Developer mode, click
    "Load unpacked", and pick the `extension/` folder.
 2. Open its Options page and paste your server URL and extension token. Copy
    both from the dashboard: Settings -> "Membean answer hints".
 3. Start a Membean training session - the correct choice gets a green outline
-   (blue when the AI fallback picked it).
+   (bank hit), blue for a solver or AI answer, and learning pages highlight the
+   choice Membean itself marks. Writing questions show the answer word on the
+   input box.
+
+Note: if your server URL is a `localhost` address, Chrome asks once for
+"local network access" - click Allow. Pointing the extension at your public
+URL (for example `https://detention.services`) avoids that prompt entirely.
 
 The extension talks to `POST /api/extension/answer` with a per-user token you
 can regenerate from Settings. Requests are rate-limited (120/minute) and any

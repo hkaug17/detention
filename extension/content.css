@@ -5,6 +5,7 @@
   position: relative;
 }
 .detention-hint-ai { outline-color: #2563eb !important; }
+.detention-hint-solver { outline-color: #2563eb !important; }
 .detention-hint::after {
   content: attr(data-hint-badge);
   position: absolute;
@@ -20,3 +21,4 @@
   white-space: nowrap;
 }
 .detention-hint-ai::after { background: #2563eb; }
+.detention-hint-solver::after { background: #2563eb; }

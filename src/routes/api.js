@@ -10,6 +10,7 @@ import { LIMITS, PLAN_NAMES, roleOf, syncOwnerRole } from '../plans.js';
 import { stripeClient, handleStripeEvent } from '../stripe.js';
 import { rateLimit } from '../ratelimit.js';
 import { aiAnswer, aiConfigured, lookupAnswer } from '../drivers/answers.js';
+import { solveStudyOutlaws } from '../solver.js';
 
 const safeParse = (s) => {
   try { return s ? JSON.parse(s) : null; } catch { return null; }
@@ -100,12 +101,23 @@ export default function apiRoutes(db) {
     // question text, whitespace collapsed.
     const qText = String(req.body.question || '').slice(0, 100).replace(/\s+/g, ' ');
     const choices = (Array.isArray(req.body.choices) ? req.body.choices : [])
-      .slice(0, 10).map((c) => String(c || '').trim()).filter(Boolean);
-    if (!qText.trim() || choices.length < 2) return res.json({ answer: null, index: null, source: null });
+      .slice(0, 10).map((c) => String(c || '').trim());
+    // data-value per choice (parallel array) - solver results match on these.
+    const dvs = (Array.isArray(req.body.dvs) ? req.body.dvs : [])
+      .slice(0, 10).map((d) => (d === null || d === undefined ? null : String(d)));
+    const html = typeof req.body.html === 'string' ? req.body.html.slice(0, 1000000) : '';
+    if (!qText.trim() || (choices.length < 2 && !html)) return res.json({ answer: null, index: null, source: null });
     let answer = lookupAnswer(qText);
     let source = answer ? 'bank' : null;
+    if (!answer && html) {
+      const solved = await solveStudyOutlaws(html, 'auto_answer');
+      if (solved) {
+        answer = solved;
+        source = 'solver';
+      }
+    }
     if (!answer && aiConfigured()) {
-      const ai = await aiAnswer(qText, choices);
+      const ai = await aiAnswer(qText, choices.filter(Boolean));
       if (ai) {
         answer = ai;
         source = 'ai';
@@ -113,8 +125,21 @@ export default function apiRoutes(db) {
     }
     let index = null;
     if (answer) {
-      const i = choices.findIndex((c) => c.toLowerCase().includes(String(answer).toLowerCase()));
-      if (i >= 0) index = i;
+      if (source === 'solver') {
+        const di = dvs.findIndex((d) => d !== null && d !== '' && String(d) === String(answer));
+        if (di >= 0) index = di;
+      }
+      if (index === null && choices.length) {
+        const lower = String(answer).toLowerCase();
+        let i = choices.findIndex((c) => c.toLowerCase() === lower);
+        if (i < 0) {
+          const matches = choices
+            .map((c, ci) => ({ c, ci }))
+            .filter(({ c }) => c && (c.toLowerCase().includes(lower) || lower.includes(c.toLowerCase())));
+          if (matches.length === 1) i = matches[0].ci;
+        }
+        if (i >= 0) index = i;
+      }
     }
     console.log(`[extension] user=${user.id} src=${source || 'none'} q=${qText.slice(0, 60)}`);
     res.json({ answer: answer || null, index, source });

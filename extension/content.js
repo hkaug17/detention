@@ -1,10 +1,11 @@
 // Detention answer hints: outlines the correct choice on Membean training
-// questions using your Detention server (answer bank first, AI fallback).
-// It never clicks anything - the student still answers themselves.
+// questions using your Detention server (answer bank, StudyOutlaws solver
+// proxied by the server, AI fallback). It never clicks anything - the student
+// still answers themselves.
 
 const QUESTION_SEL = '.question, [class*="question"]';
 const CHOICE_SEL = '.answer-option, .choice, [class*="answer"], label';
-const BADGES = { bank: 'Detention: banked', ai: 'Detention: AI' };
+const BADGES = { bank: 'Detention: banked', solver: 'Detention: solved', ai: 'Detention: AI', marked: 'Detention' };
 
 let cfg = { server: '', token: '', enabled: true };
 let lastQuestionKey = '';
@@ -23,13 +24,45 @@ function visible(el) {
 
 function clearHint() {
   for (const el of hinted) {
-    el.classList.remove('detention-hint', 'detention-hint-ai');
+    el.classList.remove('detention-hint', 'detention-hint-ai', 'detention-hint-solver');
     delete el.dataset.hintBadge;
   }
   hinted = [];
 }
 
-function parsePage() {
+// Membean's real markup: h3.question, #choice-section li.choice[data-value],
+// learning pages carry li.choice.answer, writing shows #answer-box.
+function parseMembean() {
+  const q = document.querySelector('h3.question');
+  const learn = document.getElementById('context-paragraph');
+  const write = document.getElementById('answer-box');
+  const mc = document.getElementById('choice-section');
+  if (learn) {
+    const marked = [...document.querySelectorAll('li.choice.answer')].filter(visible);
+    if (!marked.length) return null;
+    return { qEl: q || learn, choices: marked, texts: marked.map((el) => clean(el.textContent)), dvs: [], html: '', key: clean((q || learn).textContent).slice(0, 100), phase: 'learning' };
+  }
+  if (write) {
+    if (!q || !q.textContent.trim()) return null;
+    const html = (document.getElementById('section1') || {}).innerHTML ||
+      (document.getElementById('review-wrapper') || {}).outerHTML || write.outerHTML || '';
+    return { qEl: q, choices: [write], texts: [], dvs: [], html, key: clean(q.textContent), phase: 'writing' };
+  }
+  if (mc) {
+    if (!q || !q.textContent.trim()) return null;
+    const items = [...mc.querySelectorAll('li.choice')]
+      .map((el) => ({ el, dv: el.getAttribute('data-value'), text: clean(el.textContent) }))
+      .filter((c) => c.text && visible(c.el));
+    if (items.length < 2) return null;
+    const html = (document.getElementById('section1') || {}).innerHTML ||
+      (q.outerHTML || '') + mc.outerHTML;
+    return { qEl: q, choices: items.map((c) => c.el), texts: items.map((c) => c.text), dvs: items.map((c) => c.dv), html, key: clean(q.textContent), phase: 'mc' };
+  }
+  return null;
+}
+
+// Generic fallback for other quiz layouts.
+function parseGeneric() {
   const allChoices = [...document.querySelectorAll(CHOICE_SEL)]
     .filter((el) => clean(el.innerText) && visible(el));
   // Nested matches (e.g. a choice list whose container also matches): keep
@@ -42,18 +75,35 @@ function parsePage() {
     .filter((el) => clean(el.innerText) && !el.contains(choices[0]));
   if (!candidates.length) return null;
   const qEl = candidates.reduce((innermost, el) => (el.contains(innermost) ? innermost : el));
-  return { qEl, choices, texts: choices.map((el) => clean(el.innerText)) };
+  return { qEl, choices, texts: choices.map((el) => clean(el.innerText)), dvs: [], html: '', key: '', phase: 'mc' };
 }
 
-async function resolve(questionRaw, texts) {
+function parsePage() {
+  return parseMembean() || parseGeneric();
+}
+
+async function resolve(parsed) {
   const url = cfg.server.replace(/\/+$/, '') + '/api/extension/answer';
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-token': cfg.token },
-    body: JSON.stringify({ question: questionRaw, choices: texts }),
+    body: JSON.stringify({
+      question: parsed.qEl ? (parsed.qEl.textContent || parsed.qEl.innerText) : '',
+      choices: parsed.texts,
+      dvs: parsed.dvs,
+      html: parsed.html,
+    }),
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.json();
+}
+
+function showHint(el, data, word) {
+  el.classList.add('detention-hint');
+  if (data.source === 'ai') el.classList.add('detention-hint-ai');
+  if (data.source === 'solver') el.classList.add('detention-hint-solver');
+  el.dataset.hintBadge = word ? `Detention: ${word}` : (BADGES[data.source] || BADGES.bank);
+  hinted = [el];
 }
 
 async function scan() {
@@ -67,26 +117,33 @@ async function scan() {
     return;
   }
   // Same key the live driver banks under: first 100 chars, whitespace collapsed.
-  const key = clean(parsed.qEl.innerText).slice(0, 100).replace(/\s+/g, ' ');
+  const key = (parsed.key || clean(parsed.qEl ? parsed.qEl.innerText : '')).slice(0, 100).replace(/\s+/g, ' ');
   if (key === lastQuestionKey) return;
   clearHint();
   lastQuestionKey = key;
   if (!cfg.enabled || !cfg.server || !cfg.token) return;
+  // Learning pages: Membean itself marks the correct choice (li.choice.answer).
+  if (parsed.phase === 'learning') {
+    for (const el of parsed.choices) {
+      el.classList.add('detention-hint');
+      el.dataset.hintBadge = BADGES.marked;
+    }
+    hinted = parsed.choices.slice();
+    return;
+  }
   if (Date.now() < cooldownUntil) {
     lastQuestionKey = '';
     return;
   }
   scanning = true;
   try {
-    const data = await resolve(parsed.qEl.innerText, parsed.texts);
-    if (data && data.answer && Number.isInteger(data.index) && data.index >= 0) {
-      const el = parsed.choices[data.index];
-      if (el) {
-        el.classList.add('detention-hint');
-        if (data.source === 'ai') el.classList.add('detention-hint-ai');
-        el.dataset.hintBadge = BADGES[data.source] || BADGES.bank;
-        hinted = [el];
-      }
+    const data = await resolve(parsed);
+    if (!data || !data.answer) return;
+    const idx = data.index === null || data.index === undefined ? NaN : Number(data.index);
+    if (Number.isInteger(idx) && idx >= 0 && parsed.choices[idx]) {
+      showHint(parsed.choices[idx], data);
+    } else if (parsed.phase === 'writing' && parsed.choices[0]) {
+      showHint(parsed.choices[0], data, String(data.answer).slice(0, 40));
     }
   } catch {
     cooldownUntil = Date.now() + 5000;
