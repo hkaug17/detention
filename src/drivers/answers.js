@@ -20,7 +20,7 @@ function load() {
 }
 
 export function normKey(text) {
-  return String(text).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return String(text).toLowerCase().replace(/try again!?/gi, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function lookupAnswer(questionText) {
