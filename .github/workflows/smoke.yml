@@ -1,0 +1,29 @@
+name: smoke
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Boot the server and probe it
+        run: |
+          export DETENTION_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+          export PORT=3100
+          node src/server.js &
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+            sleep 1
+            if curl -sf http://localhost:3100/ > /dev/null; then break; fi
+          done
+          curl -sf http://localhost:3100/ | grep -q Detention
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3100/api/auth/register -H 'content-type: application/json' -d '{"email":"ci@example.com","password":"password123"}')
+          test "$code" = "200"
+          echo "register returned $code - server boots from a clean checkout"

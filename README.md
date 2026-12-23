@@ -21,6 +21,13 @@ On first boot the app reads `.env` (already created for you). Key settings:
 - `MOCK_TIME_SCALE` - how many times faster the simulator runs than real time (default 30).
 - `CONCURRENCY` - how many sessions may run at once (default 2).
 
+## Deploy it with one click
+
+The repo includes `render.yaml`: open https://render.com/deploy?repo=https://github.com/hkaug17/detention
+in a browser, connect your GitHub account, and Render builds and hosts Detention for you.
+Pick the Starter plan so the SQLite data disk and the scheduler run 24/7; the free plan
+sleeps when idle, which pauses schedules and clears the database on wake.
+
 ## What is implemented
 
 - **Accounts** - register/sign in; link one or more Membean accounts
