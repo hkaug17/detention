@@ -1,6 +1,6 @@
 # Detention
 
-## **[https://stockholm-smaller-ontario-laughing.trycloudflare.com](https://stockholm-smaller-ontario-laughing.trycloudflare.com)**
+## **[https://detention.services](https://detention.services)**
 
 [![smoke](https://github.com/hkaug17/detention/actions/workflows/smoke.yml/badge.svg)](https://github.com/hkaug17/detention/actions/workflows/smoke.yml)
 

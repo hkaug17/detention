@@ -1,1 +1,5 @@
-url: http://localhost:3000
+﻿tunnel: 2cce1c4b-a64c-44b3-af7f-197adb825ac8
+credentials-file: C:\Users\hkaug\.cloudflared\2cce1c4b-a64c-44b3-af7f-197adb825ac8.json
+
+ingress:
+  - service: http://localhost:3000
