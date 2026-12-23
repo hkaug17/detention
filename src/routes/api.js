@@ -4,6 +4,7 @@ import { bcrypt, createSession, destroySession, requireUserApi } from '../auth.j
 import { encrypt } from '../crypto.js';
 import { parseSettings, parseHHMM } from '../validate.js';
 import { computeNextRunAt } from '../scheduler.js';
+import { LIMITS, PLAN_NAMES, roleOf, syncOwnerRole } from '../plans.js';
 
 const safeParse = (s) => {
   try { return s ? JSON.parse(s) : null; } catch { return null; }
@@ -28,9 +29,11 @@ export default function apiRoutes(db) {
     if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
     if (exists) return res.status(400).json({ error: 'That email is already registered.' });
-    const info = db.prepare('INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)')
-      .run(email, bcrypt.hashSync(password, 10), nowIso());
-    createSession(db, Number(info.lastInsertRowid), res);
+    const info = db.prepare('INSERT INTO users (email, password_hash, plan, created_at) VALUES (?, ?, ?, ?)')
+      .run(email, bcrypt.hashSync(password, 10), 'free', nowIso());
+    const userId = Number(info.lastInsertRowid);
+    syncOwnerRole(db, userId);
+    createSession(db, userId, res);
     res.json({ ok: true });
   });
 
@@ -40,6 +43,7 @@ export default function apiRoutes(db) {
     if (!row || !bcrypt.compareSync(String(req.body.password || ''), row.password_hash)) {
       return res.status(400).json({ error: 'Wrong email or password.' });
     }
+    syncOwnerRole(db, row.id);
     createSession(db, row.id, res);
     res.json({ ok: true });
   });
@@ -101,9 +105,21 @@ export default function apiRoutes(db) {
       settings: safeParse(row.settings),
     }));
     res.json({
-      user: { email: u.email, plan: u.plan, discordWebhook: u.discord_webhook || '' },
+      user: { email: u.email, plan: roleOf(u.plan), discordWebhook: u.discord_webhook || '' },
       driver: String(process.env.DETENTION_REAL_DRIVER || '') === '1' ? 'live' : 'simulator',
       accounts, runs, schedules,
+      usage: {
+        accounts: accounts.length,
+        schedules: schedules.length,
+        runsToday: Number(db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE user_id = ? AND substr(created_at, 1, 10) = ?`)
+          .get(userId, new Date().toISOString().slice(0, 10)).n),
+      },
+      limits: {
+        accounts: LIMITS[roleOf(u.plan)].accounts === Infinity ? 'unlimited' : LIMITS[roleOf(u.plan)].accounts,
+        schedules: LIMITS[roleOf(u.plan)].schedules === Infinity ? 'unlimited' : LIMITS[roleOf(u.plan)].schedules,
+        runsPerDay: LIMITS[roleOf(u.plan)].runsPerDay === Infinity ? 'unlimited' : LIMITS[roleOf(u.plan)].runsPerDay,
+        discord: LIMITS[roleOf(u.plan)].discord,
+      },
       serverTime: nowIso(),
     });
   });
@@ -115,7 +131,14 @@ export default function apiRoutes(db) {
     const label = String(req.body.label || '').trim();
     if (!username) return res.status(400).json({ error: 'Enter the Membean username.' });
     if (!password) return res.status(400).json({ error: 'Enter the Membean password.' });
+    const role = roleOf(res.locals.user.plan);
+    const lim = LIMITS[role];
     const count = db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?').get(res.locals.user.id);
+    if (Number(count.n) >= lim.accounts) {
+      return res.status(400).json({
+        error: `The ${lim.label} plan allows ${lim.accounts} linked account${lim.accounts === 1 ? '' : 's'}. Full gives unlimited.`,
+      });
+    }
     const inUse = Number(count.n) === 0 ? 1 : 0;
     const info = db.prepare(`
       INSERT INTO accounts (user_id, label, username, password_enc, status, in_use, created_at)
@@ -160,6 +183,14 @@ export default function apiRoutes(db) {
     const account = pickAccount(res.locals.user.id, req.body.accountId);
     if (!account) return res.status(400).json({ error: 'Connect a Membean account first.' });
     if (account.status === 'needs_reconnect') return res.status(400).json({ error: 'That account needs to be reconnected first.' });
+    const role = roleOf(res.locals.user.plan);
+    const lim = LIMITS[role];
+    const today = new Date().toISOString().slice(0, 10);
+    const used = db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE user_id = ? AND substr(created_at, 1, 10) = ?`)
+      .get(res.locals.user.id, today);
+    if (Number(used.n) >= lim.runsPerDay) {
+      return res.status(400).json({ error: `The ${lim.label} plan allows ${lim.runsPerDay} sessions per day. Full gives unlimited.` });
+    }
     const info = db.prepare(`
       INSERT INTO runs (user_id, account_id, kind, source, status, settings, created_at)
       VALUES (?, ?, 'normal', 'manual', 'queued', ?, ?)`)
@@ -192,6 +223,12 @@ export default function apiRoutes(db) {
     try { settings = parseSettings(req.body); } catch (e) { return bad(res, e); }
     const account = pickAccount(res.locals.user.id, req.body.accountId);
     if (!account) return res.status(400).json({ error: 'Connect a Membean account first.' });
+    const role = roleOf(res.locals.user.plan);
+    const lim = LIMITS[role];
+    const cnt = db.prepare('SELECT COUNT(*) AS n FROM schedules WHERE user_id = ?').get(res.locals.user.id);
+    if (Number(cnt.n) >= lim.schedules) {
+      return res.status(400).json({ error: `The ${lim.label} plan allows ${lim.schedules} saved schedule${lim.schedules === 1 ? '' : 's'}. Full gives unlimited.` });
+    }
 
     const type = String(req.body.type || '');
     if (!['once', 'daily', 'weekly'].includes(type)) {
@@ -262,7 +299,41 @@ export default function apiRoutes(db) {
     if (hook && !/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(hook)) {
       return res.status(400).json({ error: 'That does not look like a Discord webhook URL.' });
     }
+    if (hook && !LIMITS[roleOf(res.locals.user.plan)].discord) {
+      return res.status(400).json({ error: 'Discord notifications need the Full plan (or Owner).' });
+    }
     db.prepare('UPDATE users SET discord_webhook = ? WHERE id = ?').run(hook || null, res.locals.user.id);
+    res.json({ ok: true });
+  });
+
+  // ---- owner admin ----
+  r.get('/admin/users', (req, res) => {
+    if (roleOf(res.locals.user.plan) !== 'owner') return res.status(403).json({ error: 'Owners only.' });
+    const users = db.prepare(`
+      SELECT u.id, u.email, u.plan, u.created_at,
+        (SELECT COUNT(*) FROM accounts a WHERE a.user_id = u.id) AS accounts,
+        (SELECT COUNT(*) FROM runs r WHERE r.user_id = u.id) AS runs
+      FROM users u ORDER BY u.id`).all();
+    res.json({
+      users: users.map((x) => ({
+        id: Number(x.id),
+        email: x.email,
+        plan: roleOf(x.plan),
+        createdAt: x.created_at,
+        accounts: Number(x.accounts),
+        runs: Number(x.runs),
+      })),
+    });
+  });
+
+  r.post('/admin/users/:id/role', (req, res) => {
+    if (roleOf(res.locals.user.plan) !== 'owner') return res.status(403).json({ error: 'Owners only.' });
+    const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id));
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    if (Number(target.id) === res.locals.user.id) return res.status(400).json({ error: 'You cannot change your own role.' });
+    const role = String(req.body.role || '');
+    if (!PLAN_NAMES.includes(role)) return res.status(400).json({ error: 'Role must be free, full, or owner.' });
+    db.prepare('UPDATE users SET plan = ? WHERE id = ?').run(role, Number(target.id));
     res.json({ ok: true });
   });
 

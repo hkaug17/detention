@@ -5,6 +5,8 @@
       <% if (user) { %>
         <a href="/app">Dashboard</a>
         <a href="/pricing">Pricing</a>
+        <% const roleChip = user.plan === 'owner' ? 'warn' : (user.plan === 'full' ? 'info' : 'dim'); %>
+        <span class="chip <%= roleChip %>"><%= user.plan %></span>
         <span class="muted small"><%= user.email %></span>
         <button class="linklike" id="logoutBtn" type="button">Log out</button>
       <% } else { %>

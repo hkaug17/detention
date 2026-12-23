@@ -21,6 +21,12 @@ services:
         value: 30
       - key: CONCURRENCY
         value: 2
+      - key: OWNER_EMAILS
+        value: hkaug17@gmail.com
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
     disks:
       - name: detention-data
         mountPath: /opt/render/project/src/data

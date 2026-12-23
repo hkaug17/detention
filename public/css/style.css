@@ -261,3 +261,35 @@ input[type="range"]::-moz-range-thumb {
   border-top: 1px solid var(--border); padding: 22px 0 34px;
   color: var(--muted); font-size: 12.5px; margin-top: 30px;
 }
+
+/* role banner, google button, owner panel */
+.role-banner {
+  background: var(--panel2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-bottom: 16px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.divider::before, .divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.btn.google { background: #ffffff; color: #1f1f1f; }
+.btn.google:hover { filter: none; background: #eceef0; }
+.btn.subtle.active { border-color: var(--accent); color: var(--accent); }

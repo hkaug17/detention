@@ -17,13 +17,14 @@ const app = express();
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, '..', 'views'));
 app.disable('x-powered-by');
+app.set('trust proxy', true);
 
 app.use(express.json({ limit: '100kb' }));
 app.use(express.urlencoded({ extended: false }));
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 attachAuth(app, db);
-app.use('/', webRoutes());
+app.use('/', webRoutes(db));
 app.use('/api', apiRoutes(db));
 
 app.use((req, res) => {

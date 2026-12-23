@@ -185,19 +185,56 @@ function renderSettings() {
 function render() {
   if (!state) return;
   renderDriver();
+  renderRole();
   renderAccounts();
   renderSchedules();
   renderRuns();
   renderSettings();
+  renderUsers();
 }
 
 async function refresh() {
   try {
     state = await api('/api/state');
+    if (state.user.plan === 'owner') {
+      try { state.adminUsers = (await api('/api/admin/users')).users; } catch { state.adminUsers = null; }
+    }
     render();
   } catch (e) {
     if (e.message !== 'Signed out.') console.error(e);
   }
+}
+
+function renderRole() {
+  const role = state.user.plan;
+  const lim = state.limits || {};
+  const usage = state.usage || {};
+  const chips = { free: 'dim', full: 'info', owner: 'warn' };
+  let html = `Plan: <span class="chip ${chips[role] || 'dim'}">${esc(role)}</span>`;
+  if (role === 'free') {
+    html += ` <span class="muted small">| ${usage.accounts}/${lim.accounts} accounts | ${usage.schedules}/${lim.schedules} schedules | ${lim.runsPerDay} sessions/day | Discord needs Full</span>`;
+  } else {
+    html += ' <span class="muted small">| accounts, schedules and sessions unlimited' + (role === 'owner' ? ' | admin tools on' : '') + '</span>';
+  }
+  $('#roleBanner').innerHTML = html;
+}
+
+function renderUsers() {
+  const card = $('#ownerCard');
+  if (!card) return;
+  if (state.user.plan !== 'owner') { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const box = $('#userList');
+  if (!state.adminUsers) { box.innerHTML = '<div class="empty">Loading users...</div>'; return; }
+  box.innerHTML = state.adminUsers.map((u) => `
+    <div class="account-row">
+      <span class="name">${esc(u.email)}</span>
+      <span class="muted small">${u.accounts} accounts | ${u.runs} sessions</span>
+      <span class="spacer"></span>
+      ${['free', 'full', 'owner'].map((r) =>
+        `<button class="btn subtle${u.plan === r ? ' active' : ''}" data-act="setRole" data-id="${u.id}" data-role="${r}"${u.plan === r ? ' disabled' : ''}>${r}</button>`
+      ).join('')}
+    </div>`).join('');
 }
 
 // ---------- actions ----------
@@ -233,6 +270,10 @@ document.addEventListener('click', async (e) => {
       case 'delSched':
         await api(`/api/schedules/${id}/delete`, { method: 'POST' });
         toast('Schedule deleted.');
+        break;
+      case 'setRole':
+        await api(`/api/admin/users/${id}/role`, { method: 'POST', body: JSON.stringify({ role: btn.dataset.role }) });
+        toast('Role updated.');
         break;
     }
     await refresh();

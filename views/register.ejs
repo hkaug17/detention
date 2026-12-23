@@ -11,6 +11,12 @@
       <div class="form-error" id="authError"></div>
       <button class="btn wide" type="submit">Get started</button>
     </form>
+    <div class="divider"><span>or</span></div>
+    <% if (googleEnabled) { %>
+      <a class="btn google wide" href="/auth/google/start">Sign in with Google</a>
+    <% } else { %>
+      <a class="btn ghost wide" href="/auth/google/start" title="The server owner must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET first (see the README).">Sign in with Google (not set up yet)</a>
+    <% } %>
     <p class="muted small">Already registered? <a href="/login">Sign in</a>.</p>
   </div>
 </main>

@@ -2,6 +2,7 @@
 <%- include('partials/header') %>
 <main class="container app-main">
   <div class="driver-banner" id="driverBanner"></div>
+  <div class="role-banner" id="roleBanner"></div>
 
   <div class="app-grid">
     <section class="col-main">
@@ -127,6 +128,12 @@
         </form>
         <div class="form-error" id="settingsError"></div>
         <div class="muted small">Optional. Detention pings the webhook when sessions start and finish.</div>
+      </div>
+
+      <div class="card hidden" id="ownerCard">
+        <h2>Owner &middot; users</h2>
+        <div id="userList" class="account-list"></div>
+        <div class="muted small">Change a user's plan between Free, Full, and Owner. You cannot change your own role.</div>
       </div>
 
     </section>

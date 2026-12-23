@@ -91,6 +91,40 @@ HTTPS, managed by PM2 or systemd - or expose a local instance with an HTTPS
 tunnel. Set the server timezone to your students' timezone, since schedule
 windows follow the server clock.
 
+## Plans: free, full, owner
+
+| Role  | Linked accounts | Schedules | Sessions/day | Discord | Admin panel |
+|-------|-----------------|-----------|--------------|---------|-------------|
+| free  | 1               | 2         | 5            | no      | no          |
+| full  | unlimited       | unlimited | unlimited    | yes     | no          |
+| owner | unlimited       | unlimited | unlimited    | yes     | yes         |
+
+Limits are enforced server-side in `src/plans.js` (edit the LIMITS table to
+change them). Anyone whose email is in `OWNER_EMAILS` (comma-separated,
+default `hkaug17@gmail.com`) becomes Owner automatically on register or sign
+in. Owners get a "users" panel on the dashboard where they can switch anyone
+between Free, Full, and Owner (owners cannot demote themselves, which
+prevents locking yourself out).
+
+## Google sign-in setup
+
+The sign-in and register pages have a "Sign in with Google" button. It goes
+live once you add OAuth credentials (read from `GOOGLE_CLIENT_ID` /
+`GOOGLE_CLIENT_SECRET`, or Render env vars on the hosted copy):
+
+1. Go to console.cloud.google.com and create a project.
+2. OAuth consent screen: choose External, fill in the app name, and add your
+   own account as a test user while the app is unverified.
+3. Credentials -> Create credentials -> OAuth client ID -> Web application.
+4. Add both redirect URIs:
+   - http://localhost:3000/auth/google/callback
+   - https://YOUR-APP.onrender.com/auth/google/callback
+5. Copy the client ID and secret into `.env` (or the Render environment),
+   then restart the server (or redeploy).
+
+Google accounts are created with a `(google)` password hash, so they sign in
+with Google only. Roles work the same for Google accounts.
+
 ## Security and legal notes
 
 - Stored Membean passwords are encrypted with `DETENTION_SECRET`; plaintext
@@ -105,6 +139,6 @@ windows follow the server clock.
 
 - Assessment Session (Answers Only / Controlled View / Backend Only)
 - Answer bank + AI fallback for question resolution
-- Stripe billing for the Free/Outlaw/Boss tiers
+- Stripe billing for the Free/Full/Owner tiers
 - Chrome extension for on-page answer highlighting
 - Multi-user hardening (rate limits, CSRF tokens, email verification)

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { ownerEmails } from './plans.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = path.join(__dirname, '..', 'data');
@@ -84,6 +85,13 @@ export function initDb() {
     CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, id);
     CREATE INDEX IF NOT EXISTS idx_logs_run ON run_logs(run_id, id);
   `);
+  // Normalize legacy plan values and grant Owner to OWNER_EMAILS.
+  const owners = ownerEmails();
+  if (owners.length) {
+    db.prepare(`UPDATE users SET plan = 'owner' WHERE lower(email) IN (${owners.map(() => '?').join(', ')})`)
+      .run(...owners);
+  }
+  db.prepare(`UPDATE users SET plan = 'free' WHERE plan NOT IN ('free', 'full', 'owner')`).run();
   return db;
 }
 
