@@ -112,7 +112,7 @@ async function questionState(page) {
         })),
       };
     }
-    const bodyText = document.body.innerText || '';
+    const bodyText = (document.body && document.body.innerText) || '';
     if (/take a break|time is up|session (is )?(complete|over|ended)/i.test(bodyText)) {
       return { kind: 'done', text: '', onBreak: /take a break/i.test(bodyText) };
     }
@@ -130,17 +130,26 @@ async function waitForQuestion(page, timeoutMs) {
   return null;
 }
 
-// Close Membean's modal dialogs: the "unanswered quiz" nag and the
-// "previous answer didn't go through" retry prompt.
+// Close Membean's modal dialogs: the jQuery-UI "previous answer didn't go
+// through" retry prompt and the Ext-JS "Unanswered Quiz" nag (which parks an
+// ext-el-mask over the page and silently eats every click).
 async function dismissDialogs(page) {
   return page.evaluate(() => {
-    const dialog = [...document.querySelectorAll('.ui-dialog')]
-      .find((d) => /unanswered quiz|didn.t go through|please try again/i.test(d.textContent || '') && d.getClientRects().length > 0);
-    if (!dialog) return 'none';
-    const btn = [...dialog.querySelectorAll('button')]
-      .find((b) => /ok|try again/i.test((b.textContent || '').trim())) || dialog.querySelector('button');
-    if (btn) { btn.click(); return 'closed'; }
-    return 'none';
+    const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    let closed = false;
+    for (let i = 0; i < 5; i++) {
+      const dialog = [...document.querySelectorAll('.ui-dialog, .x-window, .x-msg-box')]
+        .find((d) => vis(d) && /unanswered quiz|didn.t go through|please try again/i.test(d.textContent || '') &&
+          [...d.querySelectorAll('button, .x-btn, input[type=button]')].some((b) => vis(b)));
+      if (!dialog) break;
+      const btn = [...dialog.querySelectorAll('button, .x-btn, input[type=button]')]
+        .find((b) => /ok|try again|dismiss|close/i.test(`${b.textContent || ''} ${b.value || ''}`)) ||
+        dialog.querySelector('button, .x-btn, input[type=button]');
+      if (!btn) break;
+      btn.click();
+      closed = true;
+    }
+    return closed ? 'closed' : 'none';
   }).catch(() => '');
 }
 
@@ -154,7 +163,7 @@ async function walkLearnPages(page, ctx) {
     await dismissDialogs(page);
     const next = page.locator('#next-btn, button.next, .next-btn, #next-button').first();
     if ((await next.count()) > 0 && (await next.isVisible().catch(() => false))) {
-      await next.click().catch(() => {});
+      await next.click({ timeout: 4000 }).catch(() => {});
       continue;
     }
     await page.evaluate(() => {
@@ -163,6 +172,24 @@ async function walkLearnPages(page, ctx) {
       if (n) n.click();
     }).catch(() => {});
   }
+}
+
+// Wait for Membean's verdict on a word-page quiz pick: the chosen choice gets
+// the correct/wrong class, or the page moves on.
+async function awaitQuizVerdict(page) {
+  const deadline = Date.now() + 6000;
+  let verdict = 'pending';
+  while (Date.now() < deadline) {
+    await sleep(300);
+    verdict = await page.evaluate(() => {
+      const el = document.querySelector('#choice-section li.choice.correct, #choice-section li.choice.wrong');
+      if (el && el.classList.contains('correct')) return 'correct';
+      if (el && el.classList.contains('wrong')) return 'wrong';
+      return document.getElementById('context-paragraph') ? 'pending' : 'advanced';
+    }).catch(() => 'pending');
+    if (verdict !== 'pending') break;
+  }
+  return verdict;
 }
 
 // Learning/word pages: review variants carry Membean's marked choice; brand
@@ -174,43 +201,41 @@ async function answerLearning(page, ctx, settings, emit) {
     const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
     const marked = [...document.querySelectorAll('li.choice.answer')].filter(vis);
     const items = [...document.querySelectorAll('#choice-section li.choice')].filter((el) => (el.textContent || '').trim() && vis(el));
-    const ikt = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].find((el) => vis(el) &&
-      /i\s*know\s*this|ikt/i.test(`${el.id} ${el.className} ${el.getAttribute('aria-label') || ''} ${((el.closest('label') || el.parentElement || {}).textContent || '')}`));
     return {
       word: ((document.querySelector('h1') || {}).textContent || '').trim(),
       qText: ((document.querySelector('h3.question') || {}).textContent || '').trim().replace(/\s+/g, ' ').slice(0, 100),
       html: (document.getElementById('section1') || {}).innerHTML || '',
       markedCount: marked.length,
       items: items.map((el) => ({ text: (el.textContent || '').trim(), dv: el.getAttribute('data-value'), notSure: /i.m not sure/i.test(el.textContent || '') })),
-      hasIkt: !!ikt,
     };
   });
 
-  // Minimized learning: on brand-new words, check "I Know This" and move on.
-  if (settings.learnMode === 'minimized' && st.hasIkt && !st.markedCount) {
-    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 2)));
-    await page.evaluate(() => {
-      const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-      const cb = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].find((el) => vis(el) &&
-        /i\s*know\s*this|ikt/i.test(`${el.id} ${el.className} ${el.getAttribute('aria-label') || ''} ${((el.closest('label') || el.parentElement || {}).textContent || '')}`));
-      if (cb && !cb.checked) cb.click();
-    }).catch(() => {});
-    emit('info', 'Minimized learning: checked "I Know This" and moved on.');
-    await walkLearnPages(page, ctx);
-    return 'correct';
-  }
+  // Minimized mode answers the same quizzes but moves on briskly instead of
+  // dwelling on each word page.
+  const dwell = (base) => settings.learnMode === 'minimized'
+    ? Math.min(settings.ldMax, base + Math.random() * 2)
+    : Math.min(settings.ldMax, Math.max(settings.ldMin, base));
 
-  // Review variant: Membean marks the right choice itself - click it.
+  // Review variant: Membean marks the right choice itself - click it and
+  // confirm the verdict like every other graded question.
   if (st.markedCount) {
-    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 3)));
-    await page.locator('li.choice.answer').first().click().catch(() => {});
+    await humanPause(ctx, dwell(3));
+    const target = page.locator('li.choice.answer').first();
+    await target.click({ timeout: 4000 }).catch(() => {});
+    let verdict = await awaitQuizVerdict(page);
+    if (verdict === 'pending') {
+      await dismissDialogs(page);
+      await target.click({ timeout: 4000 }).catch(() => {});
+      verdict = await awaitQuizVerdict(page);
+    }
+    emit(`Word-page quiz on "${st.word || '(unknown word)'}" (marked): -> ${verdict}`);
     await walkLearnPages(page, ctx);
-    return 'correct';
+    return verdict === 'correct' || verdict === 'advanced' ? 'correct' : 'wrong';
   }
 
   // New word: answer the embedded Context Memlet quiz.
   if (st.items.length >= 2) {
-    await humanPause(ctx, Math.min(settings.ldMax, Math.max(settings.ldMin, 3)));
+    await humanPause(ctx, dwell(3));
     const texts = st.items.map((c) => c.text);
     let answerText = lookupAnswer(st.qText);
     let source = answerText ? 'bank' : null;
@@ -254,19 +279,8 @@ async function answerLearning(page, ctx, settings, emit) {
       emit(`No answer for the word-page quiz on "${st.word || st.qText}"; guessing.`);
     }
     if (source === 'solver') emit(`Solved the word-page quiz on "${st.word}" via StudyOutlaws.`);
-    await page.locator('#choice-section li.choice').nth(pick).click().catch(() => {});
-    const deadline = Date.now() + 6000;
-    let verdict = 'none';
-    while (Date.now() < deadline) {
-      await sleep(300);
-      verdict = await page.evaluate(() => {
-        const el = document.querySelector('#choice-section li.choice.correct, #choice-section li.choice.wrong');
-        if (el && el.classList.contains('correct')) return 'correct';
-        if (el && el.classList.contains('wrong')) return 'wrong';
-        return document.getElementById('context-paragraph') ? 'pending' : 'advanced';
-      }).catch(() => 'pending');
-      if (verdict !== 'pending') break;
-    }
+    await page.locator('#choice-section li.choice').nth(pick).click({ timeout: 4000 }).catch(() => {});
+    const verdict = await awaitQuizVerdict(page);
     emit(`Word-page quiz on "${st.word || '(unknown word)'}" (${source || 'no source'}): -> "${texts[pick] || '?'}" = ${verdict}`);
     if (verdict === 'correct' && source !== 'bank' && st.qText && st.items[pick] && !st.items[pick].notSure) {
       recordAnswer(st.qText, texts[pick]);
@@ -325,10 +339,12 @@ async function answerMultipleChoice(page, state, settings, plan, answered, emit)
   for (let i = 0; i < 10 && !qRaw; i++) {
     await sleep(500);
     const fresh = await questionState(page);
-    if (fresh && fresh.kind === 'multiple_choice' && fresh.text) {
+    if (fresh && fresh.kind === 'multiple_choice') {
+      // Keep choices current even while the question text is still empty -
+      // Membean reuses #choice-section across questions.
       choices = fresh.choices;
       html = fresh.html;
-      qRaw = fresh.text;
+      if (fresh.text) qRaw = fresh.text;
     }
   }
   const texts = choices.map((c) => c.text);
@@ -381,7 +397,7 @@ async function answerMultipleChoice(page, state, settings, plan, answered, emit)
     }
   }
   const target = page.locator('#choice-section li.choice').nth(pick);
-  await target.click().catch(() => {});
+  await target.click({ timeout: 5000 }).catch(() => {});
   const clickTime = Date.now();
   let recovered = false;
   // Verdict: Membean flags h1.correct / h1.incorrect; otherwise the page moves on.
@@ -400,12 +416,12 @@ async function answerMultipleChoice(page, state, settings, plan, answered, emit)
     if (!recovered && Date.now() - clickTime > 3000 && (await dismissDialogs(page)) === 'closed') {
       // "Your previous answer didn't go through" - dismiss and re-submit.
       recovered = true;
-      await target.click().catch(() => {});
+      await target.click({ timeout: 5000 }).catch(() => {});
     } else if (recovered && Date.now() - clickTime > 6000 && !reclicked) {
       // No verdict at all - the click likely missed a re-rendered list.
       reclicked = true;
       deadline = Date.now() + 5000;
-      await target.click().catch(() => {});
+      await target.click({ timeout: 5000 }).catch(() => {});
     }
   }
   if (verdict === 'correct' && source !== 'bank' && choices[pick] && !notSure(choices[pick])) {
@@ -497,7 +513,7 @@ export async function runRealSession(ctx) {
           // Mid-session break (not the end-of-session screen, which states the
           // session length): wait it out instead of ending the session early.
           const breakMins = await page.evaluate(() => {
-            const m = /for (\d+) minutes?/.exec((document.body.innerText || '').slice(0, 600));
+            const m = /for (\d+) minutes?/.exec(((document.body && document.body.innerText) || '').slice(0, 600));
             return m ? Number(m[1]) : 0;
           }).catch(() => 0);
           const isSessionEnd = breakMins > 0 && breakMins >= duration;
@@ -544,7 +560,7 @@ export async function runRealSession(ctx) {
         continue;
       }
       if (state.kind === 'learning') {
-        const res = await answerLearning(page, ctx, settings, emit);
+        const res = await answerLearning(page, ctx, settings, (m) => emit('info', m));
         if (res) {
           answered++;
           if (res === 'correct') correct++;

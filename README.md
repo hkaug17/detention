@@ -1,4 +1,4 @@
-# Detention
+﻿# Detention
 
 ## **[https://detention.services](https://detention.services)**
 
@@ -92,10 +92,10 @@ The driver also handles the word pages themselves: it answers the unanswered
 Context Memlet quiz on brand-new words (same bank -> solver -> AI order), and
 on the "Spell the word you saw" intro it types the correct spelling (Membean
 leaks the word in the pronounce link's audio path). The "New words" setting on
-the Run/Schedule forms controls this: *Study* (normal) or *Minimize* - check
-"I Know This" on every new word and move on, so the session mostly cycles old
-words (Membean's trainer still picks which words appear; this just skips the
-study pages). Sessions are also kept "clean" for Membean's dubious-minute
+the Run/Schedule forms controls this: *Study* (normal word-page dwell) or
+*Minimize* (answer the new-word quiz and move on briskly instead of
+lingering); either way the bot answers the word-page quiz itself and never
+uses "I Know This". Sessions are still kept "clean" for Membean's dubious-minute
 detection: human-like randomized dwell times, no long inactive stretches
 (breaks are waited out, spell screens are interacted with), sessions end
 gracefully, and unresolved questions never get random-clicked.
