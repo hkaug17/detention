@@ -49,7 +49,13 @@ async function acquirePage(emit) {
   if (cdp) {
     const browser = await chromium.connectOverCDP(cdp);
     const context = browser.contexts()[0];
-    let page = context.pages().find((p) => /(^|\.)membean\.com/.test(new URL(p.url()).host));
+    const membeanPages = context.pages().filter((p) => {
+      try { return /(^|\.)membean\.com/.test(new URL(p.url()).host); } catch { return false; }
+    });
+    // Prefer the live training tab (it belongs to the driver); never hijack
+    // a dashboard or session-detail tab that something else may own.
+    let page = membeanPages.find((p) => /^\/training_sessions\//.test(new URL(p.url()).pathname)) ||
+      membeanPages.find((p) => !/\/login/.test(new URL(p.url()).pathname));
     if (!page) page = await context.newPage();
     const url = page.url();
     if (!/membean\.com/.test(url) || /\/login/.test(new URL(url).pathname)) {
