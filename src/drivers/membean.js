@@ -295,7 +295,8 @@ async function answerLearning(page, ctx, settings, emit) {
   return false;
 }
 
-// Writing questions: type the word, submit, and tap Next if it shows up.
+// Writing questions: type the word, submit, verify Membean's verdict, and tap
+// Next if it shows up. Returns 'correct' or 'wrong'.
 async function answerWriting(page, word, ctx, emit) {
   const input = page.locator('#answer-box input:not([type]), #answer-box input[type="text"], #answer-box input[type="search"], #answer-box textarea').first();
   if ((await input.count()) === 0) return false;
@@ -320,16 +321,53 @@ async function answerWriting(page, word, ctx, emit) {
     return false;
   }).catch(() => false);
   if (!submitted) await page.keyboard.press('Enter').catch(() => {});
+  // Verdict: Membean flashes Correct!/Incorrect! and keeps #answer-box up
+  // while it does. Re-press Enter once if nothing happens.
+  const preVerdict = await page.evaluate(() => {
+    const body = (document.body && document.body.innerText) || '';
+    return /Correct!/i.test(body) ? 'correct' : /Incorrect!/i.test(body) ? 'incorrect' : '';
+  }).catch(() => '');
+  let verdict = 'pending';
+  let reentered = false;
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    await sleep(400);
+    verdict = await page.evaluate(() => {
+      const vis = (el) => el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+      if ([...document.querySelectorAll('h1.correct')].some(vis)) return 'correct';
+      if ([...document.querySelectorAll('h1.incorrect')].some(vis)) return 'incorrect';
+      const body = (document.body && document.body.innerText) || '';
+      const c = /Correct!/i.test(body) ? 'correct' : /Incorrect!/i.test(body) ? 'incorrect' : '';
+      if (c && c !== preVerdict) return c;
+      return document.getElementById('answer-box') ? 'pending' : 'advanced';
+    }).catch(() => 'pending');
+    if (verdict !== 'pending') break;
+    if (!reentered && Date.now() > deadline - 4000) {
+      reentered = true;
+      await page.keyboard.press('Enter').catch(() => {});
+    }
+  }
+  if (verdict === 'incorrect') {
+    // The reveal names the expected word - surface it so the answer can be
+    // fixed in the bank.
+    const expected = await page.evaluate(() => {
+      const body = (document.body && document.body.innerText) || '';
+      const m = /correct (?:answer|word)(?: is| was)?\s*[:-]?\s*["?]?([A-Za-z-]{2,})/i.exec(body) ||
+        /you (?:typed|wrote)\s+["?]?([A-Za-z-]{2,})/i.exec(body);
+      return m ? m[1] : null;
+    }).catch(() => null);
+    emit('warn', `Writing marked incorrect${expected ? ` - Membean expected "${expected}"` : ''}.`);
+  }
   for (let i = 0; i < 5; i++) {
     await sleep(700);
     if (ctx.shouldCancel()) throw cancelError();
-    if (!(await page.locator('#answer-box').count())) return true;
+    if (!(await page.locator('#answer-box').count())) return verdict === 'incorrect' ? 'wrong' : 'correct';
     const next = page.locator('#next-btn, button.next, .next-btn, #next-button').first();
     if ((await next.count()) > 0 && (await next.isVisible().catch(() => false))) {
       await next.click().catch(() => {});
     }
   }
-  return true;
+  return verdict === 'incorrect' ? 'wrong' : 'correct';
 }
 
 // Multiple choice: resolve the correct choice, click it, and read the verdict.
@@ -573,11 +611,13 @@ export async function runRealSession(ctx) {
       let ok = false;
       if (state.kind === 'writing') {
         let word = lookupAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '));
+        let source = word ? 'bank' : null;
         if (!word) {
           const html = await page.evaluate(() => (document.getElementById('section1') || {}).innerHTML ||
             (document.getElementById('review-wrapper') || {}).outerHTML ||
             (document.getElementById('answer-box') || {}).outerHTML || '');
           word = await solveStudyOutlaws(html, 'auto_answer');
+          if (word) source = 'solver';
         }
         if (!word) {
           emit('warn', 'Writing question without a known answer; passing on it.');
@@ -585,12 +625,17 @@ export async function runRealSession(ctx) {
           if ((await pass.count()) > 0) await pass.click().catch(() => {});
           ok = true;
         } else {
+          emit('info', `Writing "${state.text.slice(0, 80)}" -> typing "${word}" (${source}).`);
           ok = await answerWriting(page, word, ctx, emit);
           if (ok) {
-            correct++;
             answered++;
+            if (ok === 'correct') {
+              correct++;
+              recordAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '), word);
+            } else {
+              emit('warn', `Writing answer did not land: typed "${word}".`);
+            }
             progress({ answered, total, correct, phase: 'training' });
-            recordAnswer(state.text.slice(0, 100).replace(/\s+/g, ' '), word);
           }
         }
       } else {
