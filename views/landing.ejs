@@ -1,0 +1,53 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main>
+  <section class="hero">
+    <div class="container">
+      <div class="kicker">Membean training, automated</div>
+      <h1>Your Membean minutes,<br><span class="accent">served in detention.</span></h1>
+      <p class="sub">
+        Detention signs in to your Membean account and trains like you would -
+        human pacing, your accuracy range, on your schedule. Close the tab;
+        it runs on the server.
+      </p>
+      <div class="cta-row">
+        <a class="btn" href="/register">Start free</a>
+        <a class="btn ghost" href="/pricing">See pricing</a>
+      </div>
+      <div class="fineprint">Runs in simulator mode until you install the live driver - bring your own Membean account.</div>
+    </div>
+  </section>
+
+  <section class="container features">
+    <div class="feature card">
+      <h3>?? Runs on the server</h3>
+      <p>Sessions execute on the Detention server, not your browser. Start a run, close the laptop, come back to the log.</p>
+    </div>
+    <div class="feature card">
+      <h3>?? Accuracy you pick</h3>
+      <p>Choose a range between 50% and 100%. The bot misses questions on purpose to land inside it - no suspicious 100% streaks.</p>
+    </div>
+    <div class="feature card">
+      <h3>? Human-like pacing</h3>
+      <p>Configurable delays before every answer and realistic dwell time on learning pages.</p>
+    </div>
+    <div class="feature card">
+      <h3>?? Schedules + Discord</h3>
+      <p>Run once, daily, or weekly with randomized start windows, and get pings in Discord when sessions start and finish.</p>
+    </div>
+  </section>
+
+  <section class="container how">
+    <h2>How it works</h2>
+    <ol class="steps">
+      <li><b>Link your account.</b> Save your Membean username and password - stored encrypted.</li>
+      <li><b>Tune the session.</b> Length (5-60 min), accuracy range, and pacing delays.</li>
+      <li><b>Run it or schedule it.</b> Watch the live log, or let the schedule do it while you sleep.</li>
+    </ol>
+  </section>
+
+  <section class="container bottom-cta">
+    <a class="btn big" href="/register">Get started free</a>
+  </section>
+</main>
+<%- include('partials/footer') %>

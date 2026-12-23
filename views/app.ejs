@@ -1,0 +1,144 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="container app-main">
+  <div class="driver-banner" id="driverBanner"></div>
+
+  <div class="app-grid">
+    <section class="col-main">
+
+      <div class="card">
+        <h2>1 &middot; Membean account</h2>
+        <form id="accountForm" class="row-form" novalidate>
+          <input id="accLabel" type="text" placeholder="Label (optional)" maxlength="60">
+          <input id="accUser" type="text" placeholder="Membean username" required autocomplete="off">
+          <input id="accPass" type="password" placeholder="Membean password" required autocomplete="new-password">
+          <button class="btn" type="submit">Link account</button>
+        </form>
+        <div class="form-error" id="accountError"></div>
+        <div id="accountList" class="account-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>2 &middot; Normal Session</h2>
+        <form id="sessionForm" novalidate>
+          <div class="field-row">
+            <label for="duration">Session length</label>
+            <select id="duration">
+              <option>5</option><option>10</option>
+              <option selected>15</option><option>20</option><option>25</option>
+              <option>30</option><option>35</option><option>45</option><option>60</option>
+            </select>
+            <span class="muted small">minutes</span>
+          </div>
+
+          <div class="pair">
+            <div class="pair-head"><label>Accuracy range</label><output id="accOut"></output></div>
+            <div class="pair-inputs">
+              <input type="range" id="accMin" min="50" max="100" step="1" value="75">
+              <input type="range" id="accMax" min="50" max="100" step="1" value="90">
+            </div>
+          </div>
+
+          <div class="pair">
+            <div class="pair-head"><label>Wait before each answer</label><output id="qdOut"></output></div>
+            <div class="pair-inputs">
+              <input type="range" id="qdMin" min="0" max="20" step="0.5" value="7.5">
+              <input type="range" id="qdMax" min="0" max="20" step="0.5" value="20">
+            </div>
+          </div>
+
+          <div class="pair">
+            <div class="pair-head"><label>Learning-page dwell</label><output id="ldOut"></output></div>
+            <div class="pair-inputs">
+              <input type="range" id="ldMin" min="0" max="240" step="5" value="30">
+              <input type="range" id="ldMax" min="0" max="240" step="5" value="90">
+            </div>
+          </div>
+
+          <div class="form-error" id="sessionError"></div>
+          <button class="btn wide" type="submit">Run now</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>3 &middot; Schedules</h2>
+        <form id="scheduleForm" novalidate>
+          <div class="field-row">
+            <label for="schedType">Repeat</label>
+            <select id="schedType">
+              <option value="once">Once</option>
+              <option value="daily">Daily</option>
+              <option value="weekly">Weekly</option>
+            </select>
+          </div>
+          <div class="field-row" id="schedOnceGroup">
+            <label for="schedRunAt">Run at</label>
+            <input id="schedRunAt" type="datetime-local">
+          </div>
+          <div id="schedWindowGroup" class="hidden">
+            <div class="field-row">
+              <label for="schedStart">Earliest start</label>
+              <input id="schedStart" type="time" value="16:00">
+            </div>
+            <div class="field-row">
+              <label for="schedEnd">Latest start</label>
+              <input id="schedEnd" type="time" value="21:00">
+            </div>
+            <div class="muted small">Each run picks a random start time inside this window.</div>
+          </div>
+          <div id="schedWeekdayGroup" class="hidden weekday-row">
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="0">Sun</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="1">Mon</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="2">Tue</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="3">Wed</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="4">Thu</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="5">Fri</label>
+            <label class="cb"><input type="checkbox" class="weekdayBox" value="6">Sat</label>
+          </div>
+
+          <div class="mini-grid">
+            <div>
+              <label for="schedDuration">Length (min)</label>
+              <select id="schedDuration">
+                <option>5</option><option>10</option>
+                <option selected>15</option><option>20</option><option>25</option>
+                <option>30</option><option>35</option><option>45</option><option>60</option>
+              </select>
+            </div>
+            <div><label>Accuracy min</label><input id="schedAccMin" type="number" min="50" max="100" value="75"></div>
+            <div><label>Accuracy max</label><input id="schedAccMax" type="number" min="50" max="100" value="90"></div>
+            <div><label>Answer delay min</label><input id="schedQdMin" type="number" min="0" max="20" step="0.5" value="7.5"></div>
+            <div><label>Answer delay max</label><input id="schedQdMax" type="number" min="0" max="20" step="0.5" value="20"></div>
+            <div><label>Learn dwell min</label><input id="schedLdMin" type="number" min="0" max="240" step="5" value="30"></div>
+            <div><label>Learn dwell max</label><input id="schedLdMax" type="number" min="0" max="240" step="5" value="90"></div>
+          </div>
+
+          <div class="form-error" id="schedError"></div>
+          <button class="btn wide" type="submit">Save schedule</button>
+        </form>
+        <div id="scheduleList" class="schedule-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Discord notifications</h2>
+        <form id="settingsForm" class="row-form" novalidate>
+          <input id="webhookInput" type="url" placeholder="https://discord.com/api/webhooks/...">
+          <button class="btn" type="submit">Save</button>
+        </form>
+        <div class="form-error" id="settingsError"></div>
+        <div class="muted small">Optional. Detention pings the webhook when sessions start and finish.</div>
+      </div>
+
+    </section>
+
+    <aside class="col-side">
+      <div class="card">
+        <h2>Sessions</h2>
+        <div id="runList" class="run-list"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+<div id="toast" class="toast hidden"></div>
+<script type="module" src="/js/app.js"></script>
+<%- include('partials/footer') %>

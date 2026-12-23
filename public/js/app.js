@@ -1,0 +1,347 @@
+const $ = (sel) => document.querySelector(sel);
+
+let state = null;
+let pollTimer = null;
+
+const fmtDT = (iso) => iso
+  ? new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+  : '-';
+const fmtT = (iso) => iso
+  ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+  : '-';
+
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = String(s ?? '');
+  return d.innerHTML;
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, { headers: { 'content-type': 'application/json' }, ...opts });
+  if (res.status === 401) { location.href = '/login'; throw new Error('Signed out.'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), 3200);
+}
+
+// ---------- paired sliders ----------
+function wirePair(prefix, suffix) {
+  const min = $(`#${prefix}Min`);
+  const max = $(`#${prefix}Max`);
+  const out = $(`#${prefix}Out`);
+  const update = () => {
+    let a = Number(min.value);
+    let b = Number(max.value);
+    if (a > b) { const t = a; a = b; b = t; min.value = a; max.value = b; }
+    out.textContent = `${a}${suffix} - ${b}${suffix}`;
+  };
+  min.addEventListener('input', update);
+  max.addEventListener('input', update);
+  update();
+}
+
+// ---------- rendering ----------
+function settingsSummary(s) {
+  if (!s) return '';
+  return `${s.duration} min | accuracy ${s.accMin}-${s.accMax}% | delays ${s.qdMin}-${s.qdMax}s / ${s.ldMin}-${s.ldMax}s`;
+}
+
+const STATUS_CHIP = {
+  queued: ['info', 'Queued'],
+  running: ['warn', 'Running'],
+  completed: ['ok', 'Completed'],
+  failed: ['bad', 'Failed'],
+  canceled: ['dim', 'Canceled'],
+};
+
+function renderAccounts() {
+  const box = $('#accountList');
+  if (!state.accounts.length) {
+    box.innerHTML = '<div class="empty">No Membean account linked yet. Add one above - sessions run on this account.</div>';
+    return;
+  }
+  box.innerHTML = state.accounts.map((a) => {
+    const status = a.status === 'ready'
+      ? '<span class="chip ok">Ready</span>'
+      : '<span class="chip bad">Needs reconnect</span>';
+    const inUse = a.in_use
+      ? '<span class="chip info">In use</span>'
+      : `<button class="btn subtle" data-act="use" data-id="${a.id}">Use</button>`;
+    return `
+      <div class="account-row">
+        <span class="name">${esc(a.label || a.username)}</span>
+        <span class="muted small">${esc(a.username)}</span>
+        ${status}${inUse}
+        <span class="spacer"></span>
+        ${a.status !== 'ready' ? `<button class="btn subtle" data-act="reconnect" data-id="${a.id}">Reconnect</button>` : ''}
+        <button class="btn subtle" data-act="delAccount" data-id="${a.id}">Delete</button>
+      </div>`;
+  }).join('');
+}
+
+function scheduleText(s) {
+  const parts = [];
+  if (s.type === 'once') parts.push(`Once | ${fmtDT(s.runAt)}`);
+  else {
+    const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    parts.push(s.type === 'daily' ? 'Daily' : `Weekly | ${s.weekdays.map((d) => days[d]).join(', ')}`);
+    parts.push(`${s.timeStart}-${s.timeEnd} window`);
+  }
+  return parts.join(' | ');
+}
+
+function renderSchedules() {
+  const box = $('#scheduleList');
+  if (!state.schedules.length) {
+    box.innerHTML = '<div class="empty">No schedules yet. Save one above and Detention runs it for you.</div>';
+    return;
+  }
+  box.innerHTML = state.schedules.map((s) => {
+    const next = s.active
+      ? (s.nextRunAt ? `Next run: ${fmtDT(s.nextRunAt)}` : 'Waiting for window')
+      : (s.type === 'once' ? 'Done' : 'Paused');
+    const toggleLabel = s.active ? 'Pause' : 'Resume';
+    const canToggle = !(s.type === 'once' && s.lastRunId && !s.active);
+    return `
+      <div class="schedule-row">
+        <div class="top">
+          <strong>Normal Session</strong>
+          <span class="chip ${s.active ? 'ok' : 'dim'}">${s.active ? 'Active' : (s.type === 'once' ? 'Done' : 'Paused')}</span>
+        </div>
+        <div class="meta">${scheduleText(s)} | ${esc(s.accountUsername)} | ${settingsSummary(s.settings)}</div>
+        <div class="meta">${esc(next)}${s.lastRunId ? ` | last run #${s.lastRunId}` : ''}</div>
+        ${s.lastError ? `<div class="err">${esc(s.lastError)}</div>` : ''}
+        <div class="actions">
+          ${canToggle ? `<button class="btn subtle" data-act="toggleSched" data-id="${s.id}">${toggleLabel}</button>` : ''}
+          <button class="btn subtle" data-act="delSched" data-id="${s.id}">Delete</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderRuns() {
+  const box = $('#runList');
+  if (!state.runs.length) {
+    box.innerHTML = '<div class="empty">No sessions yet. Configure one and press Run now.</div>';
+    return;
+  }
+  box.innerHTML = state.runs.map((run) => {
+    const [chipClass, chipText] = STATUS_CHIP[run.status] || ['dim', run.status];
+    const active = run.status === 'queued' || run.status === 'running';
+    const progress = run.progress && run.progress.total
+      ? `<div class="progress"><i style="width:${Math.min(100, Math.round((run.progress.answered / run.progress.total) * 100))}%"></i></div>
+         <div class="meta">Question ${run.progress.answered}/${run.progress.total} | ${run.progress.correct} correct</div>`
+      : '';
+    const result = run.result
+      ? `<div class="result"><b>${run.result.correct}/${run.result.total}</b> correct (${run.result.accuracy}%) | target ${run.result.target}% | ${run.result.minutes} min</div>`
+      : '';
+    const error = run.error ? `<div class="result" style="color:var(--red)">${esc(run.error)}</div>` : '';
+    const logs = run.logs.length
+      ? `<div class="log">${run.logs.map((l) =>
+          `<div class="log-line ${esc(l.level)}"><span class="t">${fmtT(l.ts)}</span> ${esc(l.message)}</div>`).join('')}</div>`
+      : '';
+    const cancel = active
+      ? `<div class="actions"><button class="btn subtle" data-act="cancel" data-id="${run.id}">Cancel session</button></div>`
+      : '';
+    const sim = run.simulated ? '<span class="chip dim">SIM</span>' : '';
+    const src = run.source === 'schedule' ? '<span class="chip info">Scheduled</span>' : '';
+    return `
+      <div class="run-card">
+        <div class="head">
+          <span class="rid">#${run.id}</span>
+          <span class="chip ${chipClass}">${chipText}</span>
+          ${sim}${src}
+          <span class="muted small">${esc(run.accountUsername)}</span>
+        </div>
+        <div class="meta">${settingsSummary(run.settings)} | ${fmtDT(run.createdAt)}</div>
+        ${progress}${result}${error}${logs}${cancel}
+      </div>`;
+  }).join('');
+}
+
+function renderDriver() {
+  const b = $('#driverBanner');
+  if (state.driver === 'live') {
+    b.classList.add('live');
+    b.innerHTML = '<b>Live driver enabled</b> (experimental) - sessions drive the real membean.com with a headless browser.';
+  } else {
+    b.innerHTML = '<b>Simulator mode.</b> Sessions run against a built-in Membean simulator so you can try everything safely. Install Playwright and set <code>DETENTION_REAL_DRIVER=1</code> to go live.';
+  }
+}
+
+function renderSettings() {
+  const input = $('#webhookInput');
+  if (document.activeElement !== input) input.value = state.user.discordWebhook || '';
+}
+
+function render() {
+  if (!state) return;
+  renderDriver();
+  renderAccounts();
+  renderSchedules();
+  renderRuns();
+  renderSettings();
+}
+
+async function refresh() {
+  try {
+    state = await api('/api/state');
+    render();
+  } catch (e) {
+    if (e.message !== 'Signed out.') console.error(e);
+  }
+}
+
+// ---------- actions ----------
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const id = btn.dataset.id;
+  try {
+    switch (btn.dataset.act) {
+      case 'use':
+        await api(`/api/accounts/${id}/use`, { method: 'POST' });
+        toast('Account marked in use.');
+        break;
+      case 'reconnect': {
+        const pw = prompt('Current Membean password:');
+        if (!pw) return;
+        await api(`/api/accounts/${id}/reconnect`, { method: 'POST', body: JSON.stringify({ password: pw }) });
+        toast('Account reconnected.');
+        break;
+      }
+      case 'delAccount':
+        if (!confirm('Delete this account? Its schedules are removed too.')) return;
+        await api(`/api/accounts/${id}/delete`, { method: 'POST' });
+        toast('Account deleted.');
+        break;
+      case 'cancel':
+        await api(`/api/runs/${id}/cancel`, { method: 'POST' });
+        toast('Cancel requested.');
+        break;
+      case 'toggleSched':
+        await api(`/api/schedules/${id}/toggle`, { method: 'POST' });
+        break;
+      case 'delSched':
+        await api(`/api/schedules/${id}/delete`, { method: 'POST' });
+        toast('Schedule deleted.');
+        break;
+    }
+    await refresh();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('#accountForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#accountError');
+  err.textContent = '';
+  try {
+    await api('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        label: $('#accLabel').value,
+        username: $('#accUser').value,
+        password: $('#accPass').value,
+      }),
+    });
+    $('#accountForm').reset();
+    toast('Membean account linked.');
+    await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+$('#sessionForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#sessionError');
+  err.textContent = '';
+  try {
+    const body = {
+      duration: Number($('#duration').value),
+      accMin: Number($('#accMin').value),
+      accMax: Number($('#accMax').value),
+      qdMin: Number($('#qdMin').value),
+      qdMax: Number($('#qdMax').value),
+      ldMin: Number($('#ldMin').value),
+      ldMax: Number($('#ldMax').value),
+    };
+    await api('/api/runs', { method: 'POST', body: JSON.stringify(body) });
+    toast('Session queued - watch it on the right.');
+    await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+function updateScheduleGroups() {
+  const type = $('#schedType').value;
+  $('#schedOnceGroup').classList.toggle('hidden', type !== 'once');
+  $('#schedWindowGroup').classList.toggle('hidden', type === 'once');
+  $('#schedWeekdayGroup').classList.toggle('hidden', type !== 'weekly');
+}
+$('#schedType').addEventListener('change', updateScheduleGroups);
+
+$('#scheduleForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#schedError');
+  err.textContent = '';
+  try {
+    const type = $('#schedType').value;
+    const body = {
+      type,
+      runAt: $('#schedRunAt').value,
+      timeStart: $('#schedStart').value,
+      timeEnd: $('#schedEnd').value,
+      weekdays: [...document.querySelectorAll('.weekdayBox:checked')].map((c) => Number(c.value)),
+      duration: Number($('#schedDuration').value),
+      accMin: Number($('#schedAccMin').value),
+      accMax: Number($('#schedAccMax').value),
+      qdMin: Number($('#schedQdMin').value),
+      qdMax: Number($('#schedQdMax').value),
+      ldMin: Number($('#schedLdMin').value),
+      ldMax: Number($('#schedLdMax').value),
+    };
+    await api('/api/schedules', { method: 'POST', body: JSON.stringify(body) });
+    toast('Schedule saved.');
+    await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+$('#settingsForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#settingsError');
+  err.textContent = '';
+  try {
+    await api('/api/settings', {
+      method: 'POST',
+      body: JSON.stringify({ discordWebhook: $('#webhookInput').value }),
+    });
+    toast('Settings saved.');
+    await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+// ---------- boot ----------
+wirePair('acc', '%');
+wirePair('qd', 's');
+wirePair('ld', 's');
+updateScheduleGroups();
+await refresh();
+pollTimer = setInterval(() => {
+  if (document.visibilityState === 'visible') refresh();
+}, 2500);

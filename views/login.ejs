@@ -1,0 +1,39 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="auth-wrap">
+  <div class="card auth-card">
+    <h1>Welcome back</h1>
+    <form id="authForm" novalidate>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <div class="form-error" id="authError"></div>
+      <button class="btn wide" type="submit">Sign in</button>
+    </form>
+    <p class="muted small">No account yet? <a href="/register">Create one</a>.</p>
+  </div>
+</main>
+<script>
+  document.getElementById('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = document.getElementById('authError');
+    err.textContent = '';
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Sign in failed.');
+      location.href = '/app';
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+  });
+</script>
+<%- include('partials/footer') %>

@@ -1,0 +1,103 @@
+# Detention
+
+Remote, schedulable **Membean Normal Session automation** - a StudyOutlaws-style
+training bot as your own website. Detention signs in to a student's Membean
+account, trains for 5-60 minutes at an accuracy range you pick, with human-like
+pacing, on demand or on a repeating schedule - all from a web dashboard that
+runs sessions server-side.
+
+## Quick start
+
+    cd detention
+    npm install
+    npm start
+    # open http://localhost:3000
+
+On first boot the app reads `.env` (already created for you). Key settings:
+
+- `DETENTION_SECRET` - 32-byte hex key. Membean passwords are encrypted at rest
+  with AES-256-GCM using this key. Losing it makes stored passwords unreadable.
+- `DETENTION_REAL_DRIVER` - `1` to use the live Playwright driver, `0` for the simulator.
+- `MOCK_TIME_SCALE` - how many times faster the simulator runs than real time (default 30).
+- `CONCURRENCY` - how many sessions may run at once (default 2).
+
+## What is implemented
+
+- **Accounts** - register/sign in; link one or more Membean accounts
+  (username + password, encrypted, one marked "in use"), reconnect after a
+  password change, delete (removes its schedules too).
+- **Normal Session** - length 5-60 min in Membean's own steps, accuracy range
+  50-100% (default 75-90%), answer-delay range 0-20s (default 7.5-20s),
+  learning-page dwell 0-240s (default 30-90s). The planner picks a target
+  inside the range and pre-decides which questions to miss so the final score
+  lands in the range.
+- **Run cards** - live logs (every answered question, learning pages, length
+  fallbacks), progress bar, cancel queued/running sessions, final
+  "Session accuracy: X of Y correct (Z%); target T%" line.
+- **Schedules** - once (exact time), daily, or weekly (pick weekdays) with a
+  random start time inside a start-time window, so runs never start at the same
+  minute every day. Pause/resume/delete. Repeating schedules recompute their
+  next run after every fire.
+- **Discord notifications** - optional webhook per account; pings on start,
+  finish, failure, cancel.
+- **Sessions run on the server** - queued jobs survive page closes; runs left
+  "running" by a restart are marked failed.
+
+## Simulator vs live driver
+
+By default sessions run against a **built-in simulator** (`src/drivers/mock.js`):
+same logs, same result shape, no real Membean traffic - perfect for trying the
+product. Run cards are tagged `SIM`.
+
+For **real** Membean training:
+
+    npm install playwright
+    npx playwright install chromium
+    # set DETENTION_REAL_DRIVER=1 in .env, then restart
+
+The live driver (`src/drivers/membean.js`) is an **experimental scaffold**:
+Membean has no public API and undocumented markup, so its DOM selectors
+(`SEL` at the top of the file) must be verified/adjusted against a real
+account. It logs in, picks the closest offered session length, dwells on
+learning pages, and answers with the planned accuracy. Answer resolution
+(which choice is correct) is a TODO hook - wire in an answer bank
+(`data/answer-bank.json`, prompt -> correct choice) or an AI fallback, the way
+StudyOutlaws uses "verified answers first, then AI".
+
+## Architecture
+
+- `src/scheduler.js` - computes `next_run_at` (random minute inside the window
+  on an allowed day) and enqueues due schedules every 20s. Times are stored as
+  UTC ISO strings; windows are interpreted in the server's local timezone.
+- `src/runner.js` - executes runs through a pluggable driver, streams logs into
+  `run_logs`, handles cancel flags, failures, and Discord notifications.
+- `src/drivers/plan.js` - shared accuracy planner (target + miss set).
+- `src/routes/api.js` - the JSON API the dashboard polls (`/api/state` every 2.5s).
+- `views/` + `public/` - server-rendered shell plus a vanilla JS dashboard.
+- SQLite via the Node built-in `node:sqlite` (WAL mode), so there are no native deps.
+
+## Making it truly remote
+
+Sessions already run on the server; the browser only polls. To use Detention
+from anywhere, host it on a small VPS (Node 22.13+) behind a reverse proxy with
+HTTPS, managed by PM2 or systemd - or expose a local instance with an HTTPS
+tunnel. Set the server timezone to your students' timezone, since schedule
+windows follow the server clock.
+
+## Security and legal notes
+
+- Stored Membean passwords are encrypted with `DETENTION_SECRET`; plaintext
+  only ever goes to Membean's own login. Users are trusting you with their
+  credentials - say so on your signup page.
+- Automated training may violate school rules or Membean's terms; the footer
+  on every page says so.
+- Pacing defaults (7.5-20s per answer) are deliberately human-like. Running
+  sessions back-to-back at minimum delays is a good way to get noticed.
+
+## Roadmap
+
+- Assessment Session (Answers Only / Controlled View / Backend Only)
+- Answer bank + AI fallback for question resolution
+- Stripe billing for the Free/Outlaw/Boss tiers
+- Chrome extension for on-page answer highlighting
+- Multi-user hardening (rate limits, CSRF tokens, email verification)

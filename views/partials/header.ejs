@@ -1,0 +1,17 @@
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/">? <span>Detention</span></a>
+    <nav>
+      <% if (user) { %>
+        <a href="/app">Dashboard</a>
+        <a href="/pricing">Pricing</a>
+        <span class="muted small"><%= user.email %></span>
+        <button class="linklike" id="logoutBtn" type="button">Log out</button>
+      <% } else { %>
+        <a href="/pricing">Pricing</a>
+        <a href="/login">Sign in</a>
+        <a class="btn small" href="/register">Get started</a>
+      <% } %>
+    </nav>
+  </div>
+</header>

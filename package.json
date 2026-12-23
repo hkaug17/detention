@@ -1,0 +1,20 @@
+{
+  "name": "detention",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Detention - remote, schedulable Membean training automation.",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.5",
+    "ejs": "^3.1.10",
+    "express": "^4.21.2"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

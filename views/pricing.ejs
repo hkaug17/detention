@@ -1,0 +1,43 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="container pricing">
+  <h1>Pricing</h1>
+  <p class="muted">Early access: every feature below is unlocked for now - billing is not wired up yet.</p>
+  <div class="tiers">
+    <div class="tier card">
+      <h2>Study Hall</h2>
+      <div class="price">$0</div>
+      <ul>
+        <li>1 linked Membean account</li>
+        <li>Unlimited manual sessions</li>
+        <li>3 saved schedules</li>
+        <li>Session logs</li>
+      </ul>
+    </div>
+    <div class="tier card featured">
+      <div class="tag">Most popular</div>
+      <h2>Outlaw</h2>
+      <div class="price">$3.99<span>/mo</span></div>
+      <ul>
+        <li>Everything in Study Hall</li>
+        <li>Unlimited schedules</li>
+        <li>Discord notifications</li>
+        <li>Priority queue</li>
+      </ul>
+    </div>
+    <div class="tier card">
+      <h2>Boss</h2>
+      <div class="price">$7.99<span>/mo</span></div>
+      <ul>
+        <li>Everything in Outlaw</li>
+        <li>Multiple linked accounts</li>
+        <li>Assessment solver (roadmap)</li>
+        <li>Chrome extension (roadmap)</li>
+      </ul>
+    </div>
+  </div>
+  <div class="cta-row center">
+    <a class="btn" href="/register">Create your account</a>
+  </div>
+</main>
+<%- include('partials/footer') %>

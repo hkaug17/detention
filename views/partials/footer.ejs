@@ -1,0 +1,14 @@
+<footer class="site-footer">
+  <div class="container">
+    <span>Detention is not affiliated with Membean, Inc. Automated work may be against your school's rules - check before you run.</span>
+  </div>
+</footer>
+<script>
+  const lb = document.getElementById('logoutBtn');
+  if (lb) lb.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    location.href = '/';
+  });
+</script>
+</body>
+</html>
