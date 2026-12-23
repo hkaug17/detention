@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Detention answer hints - options</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; color: #111827; }
+    h1 { font-size: 18px; }
+    label { display: block; margin: 14px 0 4px; font-weight: 600; }
+    input[type="text"] { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; }
+    .row { display: flex; gap: 10px; align-items: center; margin-top: 16px; }
+    button { padding: 8px 14px; border: 0; border-radius: 8px; background: #111827; color: #fff; cursor: pointer; }
+    #status { color: #16a34a; }
+    .muted { color: #6b7280; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>Detention - Membean answer hints</h1>
+  <p class="muted">Copy the server URL and your token from the Detention dashboard:
+    Settings &rarr; &ldquo;Membean answer hints&rdquo;.</p>
+  <label for="server">Detention server URL</label>
+  <input id="server" type="text" placeholder="https://your-detention-server.example" spellcheck="false">
+  <label for="token">Extension token</label>
+  <input id="token" type="text" placeholder="paste the token from your dashboard" spellcheck="false">
+  <div class="row">
+    <label style="margin: 0; font-weight: 400;"><input id="enabled" type="checkbox"> Highlight answers</label>
+  </div>
+  <div class="row">
+    <button id="save">Save</button>
+    <span id="status"></span>
+  </div>
+  <script src="options.js"></script>
+</body>
+</html>

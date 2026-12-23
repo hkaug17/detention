@@ -1,5 +1,7 @@
 # Detention
 
+## **[https://stockholm-smaller-ontario-laughing.trycloudflare.com](https://stockholm-smaller-ontario-laughing.trycloudflare.com)**
+
 [![smoke](https://github.com/hkaug17/detention/actions/workflows/smoke.yml/badge.svg)](https://github.com/hkaug17/detention/actions/workflows/smoke.yml)
 
 Remote, schedulable **Membean Normal Session automation** - a StudyOutlaws-style
@@ -90,6 +92,25 @@ Assessment sessions on the live driver are **scaffolded but not verified yet**:
 `runRealAssessment` fails cleanly with a clear message. Run assessments on the
 simulator until a real account is used to verify the selectors.
 
+## Chrome extension: on-page answer hints
+
+The `extension/` folder is a small Chrome extension that outlines the correct
+answer while a student trains in their own browser. It never clicks anything -
+the student still answers themselves. Answers come from the same source the
+server-side driver uses: the verified answer bank first, then the AI fallback
+if `AI_API_KEY` is set.
+
+1. Load it: open `chrome://extensions`, enable Developer mode, click
+   "Load unpacked", and pick the `extension/` folder.
+2. Open its Options page and paste your server URL and extension token. Copy
+   both from the dashboard: Settings -> "Membean answer hints".
+3. Start a Membean training session - the correct choice gets a green outline
+   (blue when the AI fallback picked it).
+
+The extension talks to `POST /api/extension/answer` with a per-user token you
+can regenerate from Settings. Requests are rate-limited (120/minute) and any
+signed-in user on any plan can use it.
+
 ## Architecture
 
 - `src/scheduler.js` - computes `next_run_at` (random minute inside the window
@@ -118,9 +139,10 @@ windows follow the server clock.
 | full  | unlimited       | unlimited | unlimited    | yes     | no          |
 | owner | unlimited       | unlimited | unlimited    | yes     | yes         |
 
-Pricing: Free $0, Full $4.99/mo or $49/yr, Owner $9.99/mo or $99/yr (yearly =
-2 months free). Full undercuts the StudyOutlaws Membean plan ($7.99/mo, $62.91/yr).
-Billing runs on Stripe - see "Stripe billing setup" below.
+Pricing: Free $0, Full $4.99/mo or $49/yr (yearly = 2 months free). Full
+undercuts the StudyOutlaws Membean plan ($7.99/mo, $62.91/yr). Billing runs on
+Stripe - see "Stripe billing setup" below. Only Free and Full are for sale:
+Owner is a private operator rank granted by email, never advertised or sold.
 Limits are enforced server-side in `src/plans.js` (edit the LIMITS table to
 change them). Anyone whose email is in `OWNER_EMAILS` (comma-separated,
 default `hkaug17@gmail.com`) becomes Owner automatically on register or sign
@@ -140,10 +162,10 @@ Billing uses Stripe Checkout (hosted) plus webhooks. Minimum setup:
     # .env
     STRIPE_SECRET_KEY=sk_live_...   (or sk_test_...)
 
-With only the secret key set, the first checkout click creates the four prices
-automatically (Full $4.99/mo, $49/yr; Owner $9.99/mo, $99/yr) and caches their
-IDs. To reuse prices you already made in Stripe, set STRIPE_PRICE_FULL_MONTHLY
-and its three siblings instead.
+With only the secret key set, the first checkout click creates the two Full
+prices automatically ($4.99/mo, $49/yr) and caches their IDs. To reuse prices
+you already made in Stripe, set STRIPE_PRICE_FULL_MONTHLY and
+STRIPE_PRICE_FULL_YEARLY instead.
 
 Webhooks (required for renewals and cancellations that happen while nobody is
 watching): point a Stripe webhook endpoint at
@@ -199,5 +221,4 @@ with Google only. Roles work the same for Google accounts.
 ## Roadmap
 
 - Answer bank + AI fallback for question resolution
-- Chrome extension for on-page answer highlighting
 - Multi-user hardening (rate limits, CSRF tokens, email verification)

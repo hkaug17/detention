@@ -58,7 +58,8 @@ export default function webRoutes(db) {
   r.get('/billing/checkout', requireUserPage, async (req, res) => {
     const stripe = stripeClient();
     if (!stripe) return res.redirect('/billing?err=billing');
-    const plan = req.query.plan === 'owner' ? 'owner' : 'full';
+    // Only Full is for sale; Owner is a private rank granted via OWNER_EMAILS.
+    const plan = 'full';
     const interval = req.query.interval === 'yearly' ? 'yearly' : 'monthly';
     try {
       const priceId = await resolvePriceId(db, plan, interval);

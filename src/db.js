@@ -91,6 +91,7 @@ export function initDb() {
   `);
   try { db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch {}
   for (const col of [
+    'api_token TEXT',
     'stripe_customer_id TEXT',
     'stripe_subscription_id TEXT',
     'stripe_plan TEXT',

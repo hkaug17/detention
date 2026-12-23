@@ -277,6 +277,10 @@ function renderSettings() {
   if (document.activeElement !== input) input.value = state.user.discordWebhook || '';
   const nameInput = $('#displayNameInput');
   if (nameInput && document.activeElement !== nameInput) nameInput.value = state.user.displayName || '';
+  const extServer = $('#extServerInput');
+  if (extServer && !extServer.value) extServer.value = location.origin;
+  const extToken = $('#extTokenInput');
+  if (extToken && document.activeElement !== extToken) extToken.value = state.extToken || '';
 }
 
 function render() {
@@ -296,6 +300,9 @@ function render() {
 async function refresh() {
   try {
     state = await api('/api/state');
+    if (!state.extToken) {
+      try { state.extToken = (await api('/api/extension/token')).token; } catch { state.extToken = ''; }
+    }
     if (state.user.plan === 'owner') {
       try { state.adminUsers = (await api('/api/admin/users')).users; } catch { state.adminUsers = null; }
       try { state.adminOverview = await api('/api/admin/overview'); } catch { state.adminOverview = null; }
@@ -524,6 +531,19 @@ $('#settingsForm').addEventListener('submit', async (e) => {
     });
     toast('Settings saved.');
     await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+$('#extRegenBtn').addEventListener('click', async () => {
+  const err = $('#extError');
+  err.textContent = '';
+  try {
+    const r = await api('/api/extension/token/regenerate', { method: 'POST' });
+    state.extToken = r.token;
+    $('#extTokenInput').value = r.token;
+    toast('New extension token generated.');
   } catch (ex) {
     err.textContent = ex.message;
   }

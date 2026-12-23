@@ -1,7 +1,8 @@
 import Stripe from 'stripe';
 import { ownerEmails } from './plans.js';
 
-// Prices in US cents: Full $4.99/mo and $49/yr; Owner $9.99/mo and $99/yr.
+// Prices in US cents: Full $4.99/mo and $49/yr. Owner is a private rank
+// (granted via OWNER_EMAILS) and is not sold.
 export const PRICING = {
   full: { label: 'Full', monthly: 499, yearly: 4900 },
   owner: { label: 'Owner', monthly: 999, yearly: 9900 },

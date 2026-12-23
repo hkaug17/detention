@@ -1,0 +1,22 @@
+.detention-hint {
+  outline: 2px solid #16a34a !important;
+  outline-offset: 2px;
+  border-radius: 6px;
+  position: relative;
+}
+.detention-hint-ai { outline-color: #2563eb !important; }
+.detention-hint::after {
+  content: attr(data-hint-badge);
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  background: #16a34a;
+  color: #fff;
+  font: 600 10px/1.2 system-ui, sans-serif;
+  padding: 3px 7px;
+  border-radius: 999px;
+  z-index: 2147483000;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.detention-hint-ai::after { background: #2563eb; }

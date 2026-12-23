@@ -193,6 +193,20 @@
         <div class="muted small">Optional. Your display name is used in the greeting; the webhook gets pings when sessions start and finish.</div>
       </div>
 
+      <div class="card">
+        <h2>Membean answer hints (Chrome extension)</h2>
+        <p class="muted small">Load the <code>extension/</code> folder at <code>chrome://extensions</code>
+          (Developer mode &rarr; Load unpacked), then paste the server URL and token below into the
+          extension's options. While you train, it outlines the correct choice - answer bank first,
+          AI fallback second. It never clicks for you.</p>
+        <div class="row-form">
+          <input id="extServerInput" readonly placeholder="Server URL (filled in automatically)">
+          <input id="extTokenInput" readonly placeholder="Extension token">
+          <button class="btn subtle" id="extRegenBtn" type="button">New token</button>
+        </div>
+        <div class="form-error" id="extError"></div>
+      </div>
+
       <div class="card hidden" id="ownerCard">
         <h2>Owner &middot; oversight</h2>
         <div id="ownerStats" class="stat-grid"></div>

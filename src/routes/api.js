@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomBytes } from 'node:crypto';
 import { nowIso, addLog } from '../db.js';
 import { bcrypt, createSession, destroySession, requireUserApi } from '../auth.js';
 import { encrypt, decrypt } from '../crypto.js';
@@ -7,6 +8,8 @@ import { listSimAssessments, getSimAssessment } from '../drivers/simstate.js';
 import { computeNextRunAt } from '../scheduler.js';
 import { LIMITS, PLAN_NAMES, roleOf, syncOwnerRole } from '../plans.js';
 import { stripeClient, handleStripeEvent } from '../stripe.js';
+import { rateLimit } from '../ratelimit.js';
+import { aiAnswer, aiConfigured, lookupAnswer } from '../drivers/answers.js';
 
 const safeParse = (s) => {
   try { return s ? JSON.parse(s) : null; } catch { return null; }
@@ -75,6 +78,45 @@ export default function apiRoutes(db) {
         console.error('[stripe] webhook failed:', event.type, e.message);
         res.status(500).json({ error: 'Webhook handler failed.' });
       });
+  });
+
+  // ---- Membean answer-highlight extension (per-user token, CORS open) ----
+  const extCors = (res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.set('Access-Control-Allow-Headers', 'Content-Type, X-Api-Token');
+  };
+  r.options('/extension/answer', (req, res) => {
+    extCors(res);
+    res.set('Access-Control-Max-Age', '600');
+    res.status(204).end();
+  });
+  r.post('/extension/answer', rateLimit(60000, 120, 'ext-answer'), async (req, res) => {
+    extCors(res);
+    const token = String(req.headers['x-api-token'] || '').trim();
+    const user = token ? db.prepare('SELECT id FROM users WHERE api_token = ?').get(token) : null;
+    if (!user) return res.status(401).json({ error: 'Invalid extension token.' });
+    // Same key the live driver banks under: first 100 chars of the raw
+    // question text, whitespace collapsed.
+    const qText = String(req.body.question || '').slice(0, 100).replace(/\s+/g, ' ');
+    const choices = (Array.isArray(req.body.choices) ? req.body.choices : [])
+      .slice(0, 10).map((c) => String(c || '').trim()).filter(Boolean);
+    if (!qText.trim() || choices.length < 2) return res.json({ answer: null, index: null, source: null });
+    let answer = lookupAnswer(qText);
+    let source = answer ? 'bank' : null;
+    if (!answer && aiConfigured()) {
+      const ai = await aiAnswer(qText, choices);
+      if (ai) {
+        answer = ai;
+        source = 'ai';
+      }
+    }
+    let index = null;
+    if (answer) {
+      const i = choices.findIndex((c) => c.toLowerCase().includes(String(answer).toLowerCase()));
+      if (i >= 0) index = i;
+    }
+    res.json({ answer: answer || null, index, source });
   });
 
   // everything below requires a signed-in user
@@ -399,6 +441,22 @@ export default function apiRoutes(db) {
     db.prepare('UPDATE users SET discord_webhook = ?, display_name = ? WHERE id = ?')
       .run(hook || null, displayName || null, res.locals.user.id);
     res.json({ ok: true });
+  });
+
+  // ---- Membean answer-highlight extension token ----
+  r.get('/extension/token', (req, res) => {
+    const userId = res.locals.user.id;
+    const row = db.prepare('SELECT api_token FROM users WHERE id = ?').get(userId);
+    if (row && row.api_token) return res.json({ token: row.api_token });
+    const token = randomBytes(16).toString('hex');
+    db.prepare('UPDATE users SET api_token = ? WHERE id = ?').run(token, userId);
+    res.json({ token });
+  });
+
+  r.post('/extension/token/regenerate', (req, res) => {
+    const token = randomBytes(16).toString('hex');
+    db.prepare('UPDATE users SET api_token = ? WHERE id = ?').run(token, res.locals.user.id);
+    res.json({ token });
   });
 
   // ---- owner admin ----
