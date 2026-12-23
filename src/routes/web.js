@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { requireUserPage, createSession, parseCookies } from '../auth.js';
 import { syncOwnerRole } from '../plans.js';
 import { nowIso } from '../db.js';
+import { stripeConfigured, stripeClient, resolvePriceId, applySubscription } from '../stripe.js';
 
 const googleConfigured = () =>
   Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
@@ -38,7 +39,80 @@ export default function webRoutes(db) {
   });
 
   r.get('/pricing', (req, res) => {
-    res.render('pricing', { title: 'Pricing - Detention' });
+    res.render('pricing', { title: 'Pricing - Detention', stripeReady: stripeConfigured() });
+  });
+
+  r.get('/billing', requireUserPage, (req, res) => {
+    const sub = db.prepare('SELECT stripe_customer_id, stripe_subscription_id, stripe_plan, stripe_status, stripe_period_end FROM users WHERE id = ?')
+      .get(Number(res.locals.user.id));
+    res.render('billing', {
+      title: 'Billing - Detention',
+      stripeReady: stripeConfigured(),
+      sub,
+      flash: String(req.query.err || ''),
+      ok: Boolean(req.query.ok),
+      canceled: Boolean(req.query.canceled),
+    });
+  });
+
+  r.get('/billing/checkout', requireUserPage, async (req, res) => {
+    const stripe = stripeClient();
+    if (!stripe) return res.redirect('/billing?err=billing');
+    const plan = req.query.plan === 'owner' ? 'owner' : 'full';
+    const interval = req.query.interval === 'yearly' ? 'yearly' : 'monthly';
+    try {
+      const priceId = await resolvePriceId(db, plan, interval);
+      const base = `${req.protocol}://${req.get('host')}`;
+      const session = await stripe.checkout.sessions.create({
+        mode: 'subscription',
+        line_items: [{ price: priceId, quantity: 1 }],
+        customer_email: res.locals.user.email,
+        metadata: { userId: String(res.locals.user.id), plan },
+        subscription_data: { metadata: { userId: String(res.locals.user.id), plan } },
+        success_url: `${base}/billing/return?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${base}/billing?canceled=1`,
+      });
+      res.redirect(session.url);
+    } catch (e) {
+      console.error('[stripe] checkout failed:', e.message);
+      res.redirect('/billing?err=checkout');
+    }
+  });
+
+  // Checkout success landing: confirm the session directly so the plan
+  // activates even if the webhook has not arrived yet.
+  r.get('/billing/return', requireUserPage, async (req, res) => {
+    const stripe = stripeClient();
+    const sessionId = String(req.query.session_id || '');
+    if (!stripe || !sessionId) return res.redirect('/billing');
+    try {
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      if (String((session.metadata || {}).userId) !== String(res.locals.user.id)) return res.redirect('/billing?err=sync');
+      if (session.status !== 'complete' || !session.subscription) return res.redirect('/billing?canceled=1');
+      const sub = await stripe.subscriptions.retrieve(String(session.subscription));
+      applySubscription(db, Number(res.locals.user.id), sub);
+      res.redirect('/billing?ok=1');
+    } catch (e) {
+      console.error('[stripe] return sync failed:', e.message);
+      res.redirect('/billing?err=sync');
+    }
+  });
+
+  r.get('/billing/portal', requireUserPage, async (req, res) => {
+    const stripe = stripeClient();
+    if (!stripe) return res.redirect('/billing?err=billing');
+    const row = db.prepare('SELECT stripe_customer_id FROM users WHERE id = ?').get(Number(res.locals.user.id));
+    if (!row || !row.stripe_customer_id) return res.redirect('/billing?err=portal');
+    try {
+      const portal = await stripe.billingPortal.sessions.create({
+        customer: row.stripe_customer_id,
+        return_url: `${req.protocol}://${req.get('host')}/billing`,
+      });
+      res.redirect(portal.url);
+    } catch (e) {
+      console.error('[stripe] portal failed:', e.message);
+      res.redirect('/billing?err=portal');
+    }
   });
 
   r.get('/login', (req, res) => {

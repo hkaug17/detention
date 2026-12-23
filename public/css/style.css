@@ -116,6 +116,10 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .price { font-size: 34px; font-weight: 800; margin-bottom: 12px; }
 .price span { font-size: 14px; color: var(--muted); font-weight: 500; }
 .per-year { font-size: 13px; color: var(--muted); margin: -6px 0 12px; }
+.flash { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; margin: 12px 0; font-size: 13.5px; }
+.flash.ok { border-color: var(--green); color: var(--green); }
+.flash.bad { border-color: var(--red); color: var(--red); }
+.tier-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .tier ul { margin: 0; padding-left: 18px; color: var(--muted); }
 .tier ul li { margin-bottom: 6px; }
 

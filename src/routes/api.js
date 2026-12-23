@@ -6,6 +6,7 @@ import { parseSettings, parseHHMM, parseAssessmentRun, parseAssessmentSchedule }
 import { listSimAssessments, getSimAssessment } from '../drivers/simstate.js';
 import { computeNextRunAt } from '../scheduler.js';
 import { LIMITS, PLAN_NAMES, roleOf, syncOwnerRole } from '../plans.js';
+import { stripeClient, handleStripeEvent } from '../stripe.js';
 
 const safeParse = (s) => {
   try { return s ? JSON.parse(s) : null; } catch { return null; }
@@ -52,6 +53,28 @@ export default function apiRoutes(db) {
   r.post('/auth/logout', (req, res) => {
     destroySession(db, req, res);
     res.json({ ok: true });
+  });
+
+  // Stripe webhooks: signature-verified raw body, no session required.
+  r.post('/stripe/webhook', (req, res) => {
+    const stripe = stripeClient();
+    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    if (!stripe || !secret) return res.status(503).json({ error: 'Stripe webhooks are not configured.' });
+    let event;
+    try {
+      event = stripe.webhooks.constructEvent(req.body, String(req.headers['stripe-signature'] || ''), secret);
+    } catch (e) {
+      return res.status(400).json({ error: `Invalid Stripe signature: ${e.message}` });
+    }
+    handleStripeEvent(db, event)
+      .then((outcome) => {
+        console.log(`[stripe] ${event.type}: ${outcome}`);
+        res.json({ received: true, outcome });
+      })
+      .catch((e) => {
+        console.error('[stripe] webhook failed:', event.type, e.message);
+        res.status(500).json({ error: 'Webhook handler failed.' });
+      });
   });
 
   // everything below requires a signed-in user

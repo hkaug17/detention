@@ -120,6 +120,7 @@ windows follow the server clock.
 
 Pricing: Free $0, Full $4.99/mo or $49/yr, Owner $9.99/mo or $99/yr (yearly =
 2 months free). Full undercuts the StudyOutlaws Membean plan ($7.99/mo, $62.91/yr).
+Billing runs on Stripe - see "Stripe billing setup" below.
 Limits are enforced server-side in `src/plans.js` (edit the LIMITS table to
 change them). Anyone whose email is in `OWNER_EMAILS` (comma-separated,
 default `hkaug17@gmail.com`) becomes Owner automatically on register or sign
@@ -131,6 +132,40 @@ site-wide stats (users, accounts, sessions, success rate, minutes trained),
 per-user detail (role, usage, last activity), role switching for anyone, and
 a live feed of recent sessions across all users. Owners cannot demote
 themselves, which prevents locking yourself out.
+
+## Stripe billing setup
+
+Billing uses Stripe Checkout (hosted) plus webhooks. Minimum setup:
+
+    # .env
+    STRIPE_SECRET_KEY=sk_live_...   (or sk_test_...)
+
+With only the secret key set, the first checkout click creates the four prices
+automatically (Full $4.99/mo, $49/yr; Owner $9.99/mo, $99/yr) and caches their
+IDs. To reuse prices you already made in Stripe, set STRIPE_PRICE_FULL_MONTHLY
+and its three siblings instead.
+
+Webhooks (required for renewals and cancellations that happen while nobody is
+watching): point a Stripe webhook endpoint at
+
+    https://YOUR-APP.example/api/stripe/webhook
+
+subscribing to `checkout.session.completed`, `customer.subscription.updated`,
+and `customer.subscription.deleted`, then set STRIPE_WEBHOOK_SECRET to its
+signing secret. Unsigned requests are rejected with 400 and handler failures
+with 500 so Stripe retries. As a fallback, the checkout success page confirms
+the session directly, so a first subscription activates even before the
+webhook arrives.
+
+Behavior:
+
+- active/trialing subscriptions grant the purchased plan; canceled, unpaid,
+  or incomplete_expired revoke it back to Free; past_due keeps it as a grace
+  period.
+- Emails in OWNER_EMAILS are never demoted by billing.
+- "Manage billing" opens the Stripe customer portal - enable the portal in
+  the Stripe dashboard (Settings > Billing > Customer portal) or the button
+  reports that it is not available.
 
 ## Google sign-in setup
 
@@ -164,6 +199,5 @@ with Google only. Roles work the same for Google accounts.
 ## Roadmap
 
 - Answer bank + AI fallback for question resolution
-- Stripe billing for the Free/Full/Owner tiers
 - Chrome extension for on-page answer highlighting
 - Multi-user hardening (rate limits, CSRF tokens, email verification)

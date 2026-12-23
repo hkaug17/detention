@@ -82,10 +82,23 @@ export function initDb() {
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS app_kv (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_runs_user ON runs(user_id, id);
     CREATE INDEX IF NOT EXISTS idx_logs_run ON run_logs(run_id, id);
   `);
   try { db.exec('ALTER TABLE users ADD COLUMN display_name TEXT'); } catch {}
+  for (const col of [
+    'stripe_customer_id TEXT',
+    'stripe_subscription_id TEXT',
+    'stripe_plan TEXT',
+    'stripe_status TEXT',
+    'stripe_period_end TEXT',
+  ]) {
+    try { db.exec(`ALTER TABLE users ADD COLUMN ${col}`); } catch {}
+  }
   // Normalize legacy plan values and grant Owner to OWNER_EMAILS.
   const owners = ownerEmails();
   if (owners.length) {

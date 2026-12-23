@@ -4,6 +4,7 @@
     <nav>
       <% if (user) { %>
         <a href="/app">Dashboard</a>
+        <a href="/billing">Billing</a>
         <a href="/pricing">Pricing</a>
         <% const roleChip = user.plan === 'owner' ? 'warn' : (user.plan === 'full' ? 'info' : 'dim'); %>
         <span class="chip <%= roleChip %>"><%= user.plan %></span>

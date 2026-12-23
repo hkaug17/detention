@@ -1,0 +1,80 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="container billing">
+  <h1>Billing</h1>
+  <%
+    const flashText = {
+      billing: 'Stripe billing is not configured on the server yet.',
+      checkout: 'Stripe checkout failed - try again.',
+      portal: 'The Stripe customer portal is not available for this account yet.',
+      sync: 'Could not confirm that payment with Stripe.',
+    };
+    const chipClass = user.plan === 'owner' ? 'warn' : (user.plan === 'full' ? 'info' : 'dim');
+  %>
+  <% if (flash && flashText[flash]) { %><div class="flash bad"><%= flashText[flash] %></div><% } %>
+  <% if (canceled) { %><div class="flash">Checkout canceled - nothing was charged.</div><% } %>
+  <% if (ok) { %><div class="flash ok">Subscription active - your plan is upgraded.</div><% } %>
+  <% if (!stripeReady) { %>
+    <div class="card">
+      <h2>Billing is not wired up yet</h2>
+      <p class="muted">The server owner needs to add <code>STRIPE_SECRET_KEY</code> (and ideally
+        <code>STRIPE_WEBHOOK_SECRET</code>) - see the README's "Stripe billing setup" section.
+        Until then every feature is unlocked for everyone.</p>
+      <a class="btn ghost" href="/pricing">See plans</a>
+    </div>
+  <% } else { %>
+    <div class="card">
+      <h2>Current plan</h2>
+      <p><span class="chip <%= chipClass %>"><%= user.plan %></span>
+        <% if (sub && sub.stripe_status) { %>
+          <span class="muted small">subscription <%= sub.stripe_status %><% if (sub.stripe_period_end) { %>,
+            <%= sub.stripe_status === 'active' ? 'renews' : 'ended' %>
+            <%= new Date(sub.stripe_period_end).toISOString().slice(0, 10) %><% } %></span>
+        <% } %></p>
+      <% if (sub && sub.stripe_customer_id) { %>
+        <a class="btn subtle" href="/billing/portal">Manage billing (Stripe portal)</a>
+      <% } %>
+      <p class="muted small">Owner accounts listed in OWNER_EMAILS stay Owner regardless of billing.</p>
+    </div>
+    <div class="tiers">
+      <div class="tier card">
+        <h2>Full</h2>
+        <div class="price">$4.99<span>/mo</span></div>
+        <div class="per-year">or $49/year - 2 months free (about $4.08/mo)</div>
+        <ul>
+          <li>Unlimited accounts</li>
+          <li>Unlimited schedules</li>
+          <li>Unlimited sessions</li>
+          <li>Discord notifications</li>
+        </ul>
+        <% if (user.plan === 'full') { %>
+          <div class="chip ok">Your plan</div>
+        <% } else { %>
+          <div class="tier-actions">
+            <a class="btn" href="/billing/checkout?plan=full&interval=monthly">Monthly</a>
+            <a class="btn subtle" href="/billing/checkout?plan=full&interval=yearly">Yearly $49</a>
+          </div>
+        <% } %>
+      </div>
+      <div class="tier card">
+        <h2>Owner</h2>
+        <div class="price">$9.99<span>/mo</span></div>
+        <div class="per-year">or $99/year - 2 months free (about $8.25/mo)</div>
+        <ul>
+          <li>Everything in Full</li>
+          <li>Oversight dashboard: users, stats, activity</li>
+          <li>Change anyone's role</li>
+        </ul>
+        <% if (user.plan === 'owner') { %>
+          <div class="chip ok">Your plan</div>
+        <% } else { %>
+          <div class="tier-actions">
+            <a class="btn" href="/billing/checkout?plan=owner&interval=monthly">Monthly</a>
+            <a class="btn subtle" href="/billing/checkout?plan=owner&interval=yearly">Yearly $99</a>
+          </div>
+        <% } %>
+      </div>
+    </div>
+  <% } %>
+</main>
+<%- include('partials/footer') %>

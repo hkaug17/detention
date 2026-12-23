@@ -2,7 +2,7 @@
 <%- include('partials/header') %>
 <main class="container pricing">
   <h1>Pricing</h1>
-  <p class="muted">Early access: every feature below is unlocked for now - billing is not wired up yet.
+  <p class="muted">Early access: every feature below is unlocked for now <%= stripeReady ? '- checkout is hosted by Stripe; manage or cancel any time from Billing.' : '- billing is not wired up yet.' %>
     For comparison, StudyOutlaws charges $7.99/mo ($62.91/yr) for Membean automation on Ultimate.</p>
   <div class="tiers">
     <div class="tier card">
@@ -20,6 +20,16 @@
       <h2>Full</h2>
       <div class="price">$4.99<span>/mo</span></div>
       <div class="per-year">or $49/year - 2 months free (about $4.08/mo)</div>
+      <% if (stripeReady) { %>
+        <div class="tier-actions">
+          <% if (user) { %>
+            <a class="btn" href="/billing/checkout?plan=full&interval=monthly">Monthly</a>
+            <a class="btn subtle" href="/billing/checkout?plan=full&interval=yearly">Yearly $49</a>
+          <% } else { %>
+            <a class="btn" href="/register">Get started</a>
+          <% } %>
+        </div>
+      <% } %>
       <ul>
         <li>Unlimited accounts</li>
         <li>Unlimited schedules</li>
@@ -31,6 +41,16 @@
       <h2>Owner</h2>
       <div class="price">$9.99<span>/mo</span></div>
       <div class="per-year">or $99/year - 2 months free (about $8.25/mo)</div>
+      <% if (stripeReady) { %>
+        <div class="tier-actions">
+          <% if (user) { %>
+            <a class="btn" href="/billing/checkout?plan=owner&interval=monthly">Monthly</a>
+            <a class="btn subtle" href="/billing/checkout?plan=owner&interval=yearly">Yearly $99</a>
+          <% } else { %>
+            <a class="btn" href="/register">Get started</a>
+          <% } %>
+        </div>
+      <% } %>
       <ul>
         <li>Everything in Full</li>
         <li>Oversight dashboard: users, stats, activity</li>
