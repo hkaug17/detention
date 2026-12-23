@@ -1,7 +1,7 @@
 import { nowIso, addLog } from './db.js';
 import { decrypt } from './crypto.js';
 import { notifyUser } from './notify.js';
-import { runMockSession } from './drivers/mock.js';
+import { runMockSession, runMockAssessment } from './drivers/mock.js';
 
 const CONCURRENCY = Math.max(1, Number(process.env.CONCURRENCY || 2));
 
@@ -57,10 +57,12 @@ async function execute(db, run) {
 
     const settings = JSON.parse(run.settings);
     let driverName = 'simulator';
-    let driver = runMockSession;
+    const isAssessment = run.kind === 'assessment';
+    let driver = isAssessment ? runMockAssessment : runMockSession;
     if (String(process.env.DETENTION_REAL_DRIVER || '') === '1') {
       try {
-        ({ runRealSession: driver } = await import('./drivers/membean.js'));
+        const live = await import('./drivers/membean.js');
+        driver = isAssessment ? live.runRealAssessment : live.runRealSession;
         driverName = 'live';
       } catch (e) {
         emit('warn', `Live Membean driver unavailable (${e.message}). Falling back to the simulator.`);
@@ -71,7 +73,11 @@ async function execute(db, run) {
       emit('info', 'Using the built-in simulator (set DETENTION_REAL_DRIVER=1 with Playwright installed for live runs).');
     }
 
-    notifyUser(db, run.user_id, `?? Detention started a ${settings.duration}-minute Membean session${run.source === 'schedule' ? ' (scheduled)' : ''}.`);
+    if (isAssessment) {
+      notifyUser(db, run.user_id, `?? Detention started an assessment run${run.source === 'schedule' ? ' (scheduled)' : ''}.`);
+    } else {
+      notifyUser(db, run.user_id, `?? Detention started a ${settings.duration}-minute Membean session${run.source === 'schedule' ? ' (scheduled)' : ''}.`);
+    }
 
     const result = await driver({
       settings,
@@ -85,8 +91,16 @@ async function execute(db, run) {
     if (shouldCancel()) throw Object.assign(new Error('canceled'), { cancel: true });
 
     setRun(db, runId, { status: 'completed', finished_at: nowIso(), result: JSON.stringify(result), progress: null });
-    emit('success', `Session accuracy: ${result.correct} of ${result.total} correct (${result.accuracy}%); target ${result.target}%.`);
-    notifyUser(db, run.user_id, `? Detention finished: ${result.correct}/${result.total} (${result.accuracy}%) - target was ${result.target}%.`);
+    if (isAssessment) {
+      const msg = result.submitted
+        ? `Assessment submitted: ${result.correct}/${result.total} (${result.score}%), target ${result.target}%.`
+        : 'Assessment answers listed - nothing was submitted.';
+      emit('success', msg);
+      notifyUser(db, run.user_id, `? Detention: ${msg}`);
+    } else {
+      emit('success', `Session accuracy: ${result.correct} of ${result.total} correct (${result.accuracy}%); target ${result.target}%.`);
+      notifyUser(db, run.user_id, `? Detention finished: ${result.correct}/${result.total} (${result.accuracy}%) - target was ${result.target}%.`);
+    }
   } catch (e) {
     if (e.cancel || shouldCancel()) {
       emit('info', 'Session canceled.');

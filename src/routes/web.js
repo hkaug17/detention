@@ -56,6 +56,14 @@ export default function webRoutes(db) {
     res.render('app', { title: 'Dashboard - Detention', driverMode });
   });
 
+  // Live hosted view for controlled assessment runs.
+  r.get('/runs/:id/view', requireUserPage, (req, res) => {
+    const run = db.prepare('SELECT id, user_id FROM runs WHERE id = ?').get(Number(req.params.id));
+    if (!run) return res.status(404).send('Run not found.');
+    if (Number(run.user_id) !== res.locals.user.id) return res.status(403).send('This is not your run.');
+    res.render('view', { title: `Assessment view #${Number(req.params.id)} - Detention`, runId: Number(run.id) });
+  });
+
   // ---- Google sign-in (OAuth 2.0 authorization code flow) ----
   r.get('/auth/google/start', (req, res) => {
     if (!googleConfigured()) return res.status(503).send(notConfiguredPage());

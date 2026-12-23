@@ -40,6 +40,16 @@ sleeps when idle, which pauses schedules and clears the database on wake.
   learning-page dwell 0-240s (default 30-90s). The planner picks a target
   inside the range and pre-decides which questions to miss so the final score
   lands in the range.
+- **Assessment Session** - three modes:
+  *Answers Only* opens the assessment, lists every question with its answer in
+  the run log, and never submits (the attempt stays open for you to take
+  yourself); *Backend Only* answers everything and submits unattended;
+  *Controlled View* does the same but gives you a live hosted page at
+  `/runs/<id>/view` with the countdown, progress, and score. All modes respect
+  the real timer: runs refuse to start with under 45 seconds left, and timed-out
+  attempts are excluded from the list. You can target a score (50-100) and pick
+  when to submit (automatic 20-60% of remaining time, or a custom 30-7200s
+  range). Assessments can also be scheduled (they always run unattended).
 - **Run cards** - live logs (every answered question, learning pages, length
   fallbacks), progress bar, cancel queued/running sessions, final
   "Session accuracy: X of Y correct (Z%); target T%" line.
@@ -74,6 +84,11 @@ learning pages, and answers with the planned accuracy. Answer resolution
 fallback (`AI_API_KEY` with any OpenAI-compatible API, `AI_BASE_URL`,
 `AI_MODEL`), then a default choice. The driver banks answers the page marks
 correct, so the bank grows as sessions run - "verified answers first, then AI".
+
+Assessment sessions on the live driver are **scaffolded but not verified yet**:
+`listRealAssessments` scrapes `/assessments` with a best-effort selector and
+`runRealAssessment` fails cleanly with a clear message. Run assessments on the
+simulator until a real account is used to verify the selectors.
 
 ## Architecture
 
@@ -146,7 +161,6 @@ with Google only. Roles work the same for Google accounts.
 
 ## Roadmap
 
-- Assessment Session (Answers Only / Controlled View / Backend Only)
 - Answer bank + AI fallback for question resolution
 - Stripe billing for the Free/Full/Owner tiers
 - Chrome extension for on-page answer highlighting

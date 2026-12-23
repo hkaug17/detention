@@ -54,6 +54,42 @@ function settingsSummary(s) {
   return `${s.duration} min | accuracy ${s.accMin}-${s.accMax}% | delays ${s.qdMin}-${s.qdMax}s / ${s.ldMin}-${s.ldMax}s`;
 }
 
+// ---------- assessments ----------
+const ASSESS_MODES = { backend: 'Backend Only', controlled: 'Controlled View', answers: 'Answers Only' };
+const assessmentNames = {};
+const assessName = (id) => assessmentNames[id] || (id === 'all' ? 'all open' : id);
+
+function assessSummary(s) {
+  if (!s) return '';
+  const bits = [ASSESS_MODES[s.mode] || s.mode, assessName(s.assessmentId)];
+  if (s.mode !== 'answers') bits.push(`target ${s.targetScore}%`);
+  return bits.join(' | ');
+}
+
+async function loadAssessments() {
+  const meta = $('#assessMeta');
+  const sel = $('#assessSelect');
+  const target = $('#schedAssessTarget');
+  try {
+    const data = await api('/api/assessments');
+    const list = data.assessments || [];
+    list.forEach((a) => { assessmentNames[a.id] = a.name; });
+    meta.textContent = list.length
+      ? `${list.length} open assessment${list.length === 1 ? '' : 's'}${data.notice ? ` - ${data.notice}` : ''}`
+      : (data.notice || 'No open assessments right now.');
+    sel.innerHTML = list.length
+      ? list.map((a) => `<option value="${esc(a.id)}">${esc(a.name)} - ${esc(a.className || '')} (${a.questionCount ?? '?'} Q)</option>`).join('')
+      : '<option value="">No open assessments</option>';
+    const current = target.value;
+    target.innerHTML = '<option value="all" selected>All open assessments</option>'
+      + list.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('');
+    if ([...target.options].some((o) => o.value === current)) target.value = current;
+  } catch (e) {
+    meta.textContent = e.message;
+    sel.innerHTML = '<option value="">-</option>';
+  }
+}
+
 const STATUS_CHIP = {
   queued: ['info', 'Queued'],
   running: ['warn', 'Running'],
@@ -113,10 +149,10 @@ function renderSchedules() {
     return `
       <div class="schedule-row">
         <div class="top">
-          <strong>Normal Session</strong>
+          <strong>${s.kind === 'assessment' ? 'Assessment Session' : 'Normal Session'}</strong>
           <span class="chip ${s.active ? 'ok' : 'dim'}">${s.active ? 'Active' : (s.type === 'once' ? 'Done' : 'Paused')}</span>
         </div>
-        <div class="meta">${scheduleText(s)} | ${esc(s.accountUsername)} | ${settingsSummary(s.settings)}</div>
+        <div class="meta">${scheduleText(s)} | ${esc(s.accountUsername)} | ${s.kind === 'assessment' ? assessSummary(s.settings) : settingsSummary(s.settings)}</div>
         <div class="meta">${esc(next)}${s.lastRunId ? ` | last run #${s.lastRunId}` : ''}</div>
         ${s.lastError ? `<div class="err">${esc(s.lastError)}</div>` : ''}
         <div class="actions">
@@ -136,12 +172,32 @@ function renderRuns() {
   box.innerHTML = state.runs.map((run) => {
     const [chipClass, chipText] = STATUS_CHIP[run.status] || ['dim', run.status];
     const active = run.status === 'queued' || run.status === 'running';
-    const progress = run.progress && run.progress.total
-      ? `<div class="progress"><i style="width:${Math.min(100, Math.round((run.progress.answered / run.progress.total) * 100))}%"></i></div>
-         <div class="meta">Question ${run.progress.answered}/${run.progress.total} | ${run.progress.correct} correct</div>`
-      : '';
-    const result = run.result
-      ? `<div class="result"><b>${run.result.correct}/${run.result.total}</b> correct (${run.result.accuracy}%) | target ${run.result.target}% | ${run.result.minutes} min</div>`
+    const isAssess = run.kind === 'assessment';
+    let progress = '';
+    if (run.progress && run.progress.total) {
+      const p = run.progress;
+      const width = Math.min(100, Math.round((p.answered / p.total) * 100));
+      const label = p.kind === 'assessment'
+        ? `Answered ${p.answered}/${p.total}${p.phase ? ` - ${p.phase}` : ''}`
+        : `Question ${p.answered}/${p.total} | ${p.correct} correct`;
+      progress = `<div class="progress"><i style="width:${width}%"></i></div><div class="meta">${label}</div>`;
+    }
+    let result = '';
+    if (run.result) {
+      const r = run.result;
+      if (isAssess && r.mode === 'answers') {
+        result = `<div class="result"><b>Answers listed</b> (${r.total} questions) - nothing submitted</div>
+          ${(r.answers || []).map((a) => `<div class="meta">Q${a.n}: ${esc(a.prompt)} -> <b>${esc(a.answer)}</b></div>`).join('')}`;
+      } else if (isAssess && r.submitted) {
+        result = `<div class="result"><b>Score ${r.correct}/${r.total} (${r.score}%)</b> | target ${r.target}% | submitted after ~${Math.round(r.submittedAfterSec || 0)}s of timer</div>`;
+      } else if (isAssess) {
+        result = `<div class="result">Nothing submitted - ${esc(r.assessmentName || 'assessment')} stayed open</div>`;
+      } else {
+        result = `<div class="result"><b>${r.correct}/${r.total}</b> correct (${r.accuracy}%) | target ${r.target}% | ${r.minutes} min</div>`;
+      }
+    }
+    const viewLink = isAssess && run.settings && run.settings.mode === 'controlled' && active
+      ? `<div class="actions"><a class="btn subtle" href="/runs/${run.id}/view" target="_blank" rel="noopener">Open live view</a></div>`
       : '';
     const error = run.error ? `<div class="result" style="color:var(--red)">${esc(run.error)}</div>` : '';
     const logs = run.logs.length
@@ -161,8 +217,8 @@ function renderRuns() {
           ${sim}${src}
           <span class="muted small">${esc(run.accountUsername)}</span>
         </div>
-        <div class="meta">${settingsSummary(run.settings)} | ${fmtDT(run.createdAt)}</div>
-        ${progress}${result}${error}${logs}${cancel}
+        <div class="meta">${isAssess ? assessSummary(run.settings) : settingsSummary(run.settings)} | ${fmtDT(run.createdAt)}</div>
+        ${progress}${result}${error}${logs}${viewLink}${cancel}
       </div>`;
   }).join('');
 }
@@ -321,6 +377,7 @@ document.addEventListener('click', async (e) => {
         toast('Role updated.');
         break;
     }
+    if (btn.dataset.act === 'use' || btn.dataset.act === 'delAccount') await loadAssessments();
     await refresh();
   } catch (err) {
     toast(err.message);
@@ -343,6 +400,7 @@ $('#accountForm').addEventListener('submit', async (e) => {
     $('#accountForm').reset();
     toast('Membean account linked.');
     await refresh();
+    await loadAssessments();
   } catch (ex) {
     err.textContent = ex.message;
   }
@@ -378,6 +436,46 @@ function updateScheduleGroups() {
 }
 $('#schedType').addEventListener('change', updateScheduleGroups);
 
+function updateScheduleKind() {
+  const kind = $('#schedKind').value;
+  $('#schedAssessGroup').classList.toggle('hidden', kind !== 'assessment');
+  $('#schedTrainGroup').classList.toggle('hidden', kind === 'assessment');
+}
+$('#schedKind').addEventListener('change', updateScheduleKind);
+
+function updateAssessRange() {
+  $('#assessRangeGroup').classList.toggle('hidden', $('#assessTiming').value !== 'range');
+}
+$('#assessTiming').addEventListener('change', updateAssessRange);
+$('#assessScore').addEventListener('input', () => {
+  $('#assessScoreOut').textContent = `${$('#assessScore').value}%`;
+});
+$('#assessRefresh').addEventListener('click', () => loadAssessments());
+
+$('#assessForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#assessError');
+  err.textContent = '';
+  try {
+    await api('/api/runs', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'assessment',
+        mode: $('#assessMode').value,
+        assessmentId: $('#assessSelect').value,
+        targetScore: Number($('#assessScore').value),
+        timing: $('#assessTiming').value,
+        timingMin: Number($('#assessMin').value),
+        timingMax: Number($('#assessMax').value),
+      }),
+    });
+    toast('Assessment queued - watch it on the right.');
+    await refresh();
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
 $('#scheduleForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const err = $('#schedError');
@@ -385,11 +483,19 @@ $('#scheduleForm').addEventListener('submit', async (e) => {
   try {
     const type = $('#schedType').value;
     const body = {
+      kind: $('#schedKind').value,
       type,
       runAt: $('#schedRunAt').value,
       timeStart: $('#schedStart').value,
       timeEnd: $('#schedEnd').value,
       weekdays: [...document.querySelectorAll('.weekdayBox:checked')].map((c) => Number(c.value)),
+    };
+    if (body.kind === 'assessment') {
+      body.assessmentId = $('#schedAssessTarget').value;
+      body.targetScore = Number($('#schedAssessScore').value);
+      body.confirm = $('#schedAssessConfirm').checked;
+    } else {
+      Object.assign(body, {
       duration: Number($('#schedDuration').value),
       accMin: Number($('#schedAccMin').value),
       accMax: Number($('#schedAccMax').value),
@@ -397,7 +503,8 @@ $('#scheduleForm').addEventListener('submit', async (e) => {
       qdMax: Number($('#schedQdMax').value),
       ldMin: Number($('#schedLdMin').value),
       ldMax: Number($('#schedLdMax').value),
-    };
+      });
+    }
     await api('/api/schedules', { method: 'POST', body: JSON.stringify(body) });
     toast('Schedule saved.');
     await refresh();
@@ -427,7 +534,11 @@ wirePair('acc', '%');
 wirePair('qd', 's');
 wirePair('ld', 's');
 updateScheduleGroups();
+updateScheduleKind();
+updateAssessRange();
+$('#assessScoreOut').textContent = `${$('#assessScore').value}%`;
 await refresh();
+loadAssessments();
 pollTimer = setInterval(() => {
   if (document.visibilityState === 'visible') refresh();
 }, 2500);

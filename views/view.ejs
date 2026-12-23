@@ -1,0 +1,102 @@
+<%- include('partials/head') %>
+<%- include('partials/header') %>
+<main class="container app-main">
+  <div class="card view-card">
+    <div class="view-top">
+      <h2>Assessment view &middot; run #<%= runId %></h2>
+      <span class="chip dim" id="viewStatus">Loading...</span>
+      <span class="muted small" id="viewMode"></span>
+    </div>
+    <div class="view-count" id="viewCountdown">--:--</div>
+    <div class="muted small" id="viewCountLabel">Time left on the attempt</div>
+    <div class="progress" id="viewProgressWrap" style="display:none"><i id="viewProgressBar" style="width:0%"></i></div>
+    <div class="meta" id="viewProgress"></div>
+    <div class="result" id="viewResult"></div>
+    <div class="err" id="viewError"></div>
+    <div class="log" id="viewLog"></div>
+    <a class="btn subtle" href="/app">Back to dashboard</a>
+  </div>
+</main>
+<script type="module">
+  const $ = (s) => document.querySelector(s);
+  const CHIP = {
+    queued: 'info', running: 'warn', completed: 'ok', failed: 'bad', canceled: 'dim',
+  };
+  const MODE_LABEL = {
+    answers: 'Answers Only - nothing gets submitted',
+    controlled: 'Controlled View - submits, then you watch here',
+    backend: 'Backend Only - submits unattended',
+  };
+  const fmt = (sec) => {
+    const s = Math.max(0, Math.round(sec));
+    return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  };
+  const esc = (s) => {
+    const d = document.createElement('div');
+    d.textContent = String(s ?? '');
+    return d.innerHTML;
+  };
+  let run = null;
+  let prog = null;
+
+  function render() {
+    if (!run) return;
+    const chip = CHIP[run.status] || 'dim';
+    const status = $('#viewStatus');
+    status.className = `chip ${chip}`;
+    status.textContent = run.status;
+    $('#viewMode').textContent = run.settings ? (MODE_LABEL[run.settings.mode] || '') : '';
+
+    if (prog && prog.openedAt && prog.timeLimit && prog.timeScale) {
+      const simLeft = prog.timeLimit - ((Date.now() - prog.openedAt) / 1000) * prog.timeScale;
+      $('#viewCountdown').textContent = fmt(simLeft / prog.timeScale);
+      $('#viewCountLabel').textContent = run.status === 'running'
+        ? 'Time left on the attempt (updates live)'
+        : 'Time left on the attempt';
+    }
+
+    const wrap = $('#viewProgressWrap');
+    if (prog && prog.total) {
+      wrap.style.display = '';
+      $('#viewProgressBar').style.width = `${Math.min(100, Math.round((prog.answered / prog.total) * 100))}%`;
+      $('#viewProgress').textContent = `Question ${prog.answered}/${prog.total}${prog.phase ? ` - ${prog.phase}` : ''}`;
+    }
+
+    const r = run.result;
+    if (r) {
+      if (r.mode === 'answers' && Array.isArray(r.answers)) {
+        $('#viewResult').innerHTML =
+          `<b>Answers (nothing submitted)</b>` +
+          r.answers.map((a) => `<div class="ans-row">Q${a.n}: ${esc(a.prompt)} -> <b>${esc(a.answer)}</b></div>`).join('');
+      } else if (r.submitted) {
+        $('#viewResult').innerHTML =
+          `<b>Submitted: ${r.correct}/${r.total} (${r.score}%)</b> - target was ${r.target}%` +
+          (r.submittedAfterSec ? ` | submitted after about ${Math.round(r.submittedAfterSec)}s of the timer` : '');
+      } else {
+        $('#viewResult').innerHTML = '<b>Nothing was submitted.</b>';
+      }
+    }
+    if (run.error) $('#viewError').textContent = run.error;
+    if (run.logs && run.logs.length) {
+      $('#viewLog').innerHTML = run.logs.slice(-12).map((l) =>
+        `<div class="log-line ${esc(l.level)}"><span class="t">${esc(new Date(l.ts).toLocaleTimeString())}</span> ${esc(l.message)}</div>`).join('');
+    }
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch('/api/runs/<%= runId %>', { headers: { 'content-type': 'application/json' } });
+      if (res.status === 401) { location.href = '/login'; return; }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { $('#viewError').textContent = d.error || 'Failed to load this run.'; return; }
+      run = d;
+      prog = d.progress;
+      render();
+    } catch {}
+  }
+
+  poll();
+  setInterval(poll, 2000);
+  setInterval(render, 250);
+</script>
+<%- include('partials/footer') %>

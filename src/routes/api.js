@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { nowIso, addLog } from '../db.js';
 import { bcrypt, createSession, destroySession, requireUserApi } from '../auth.js';
-import { encrypt } from '../crypto.js';
-import { parseSettings, parseHHMM } from '../validate.js';
+import { encrypt, decrypt } from '../crypto.js';
+import { parseSettings, parseHHMM, parseAssessmentRun, parseAssessmentSchedule } from '../validate.js';
+import { listSimAssessments, getSimAssessment } from '../drivers/simstate.js';
 import { computeNextRunAt } from '../scheduler.js';
 import { LIMITS, PLAN_NAMES, roleOf, syncOwnerRole } from '../plans.js';
 
@@ -176,28 +177,95 @@ export default function apiRoutes(db) {
     res.json({ ok: true });
   });
 
+  // ---- assessments ----
+  r.get('/assessments', async (req, res) => {
+    const account = pickAccount(res.locals.user.id, req.query.accountId);
+    if (!account) return res.status(400).json({ error: 'Connect a Membean account first.' });
+    if (String(process.env.DETENTION_REAL_DRIVER || '') === '1') {
+      try {
+        const { listRealAssessments } = await import('../drivers/membean.js');
+        const list = await listRealAssessments({ account: { ...account, password: decrypt(account.password_enc) }, emit: () => {} });
+        return res.json({
+          driver: 'live',
+          assessments: list,
+          notice: list.length ? 'Live scraping is unverified - double-check the names below.' : 'No open assessments were found.',
+        });
+      } catch (e) {
+        return res.json({ driver: 'live', assessments: [], notice: `Live assessment list unavailable: ${e.message}` });
+      }
+    }
+    const timeScale = Math.max(1, Number(process.env.MOCK_TIME_SCALE || 30));
+    const list = listSimAssessments(account.username, timeScale).map((a) => ({
+      id: a.id,
+      name: a.name,
+      className: a.className,
+      questionCount: a.questions.length,
+      status: a.status,
+      openedAt: a.openedAt,
+      timeLimit: a.timeLimit,
+    }));
+    res.json({ driver: 'simulator', assessments: list, notice: '' });
+  });
+
   // ---- runs ----
   r.post('/runs', (req, res) => {
+    const isAssessment = String(req.body.kind || '') === 'assessment';
     let settings;
-    try { settings = parseSettings(req.body); } catch (e) { return bad(res, e); }
+    try { settings = isAssessment ? parseAssessmentRun(req.body) : parseSettings(req.body); }
+    catch (e) { return bad(res, e); }
     const account = pickAccount(res.locals.user.id, req.body.accountId);
     if (!account) return res.status(400).json({ error: 'Connect a Membean account first.' });
     if (account.status === 'needs_reconnect') return res.status(400).json({ error: 'That account needs to be reconnected first.' });
-    const role = roleOf(res.locals.user.plan);
-    const lim = LIMITS[role];
-    const today = new Date().toISOString().slice(0, 10);
-    const used = db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE user_id = ? AND substr(created_at, 1, 10) = ?`)
-      .get(res.locals.user.id, today);
-    if (Number(used.n) >= lim.runsPerDay) {
-      return res.status(400).json({ error: `The ${lim.label} plan allows ${lim.runsPerDay} sessions per day. Full gives unlimited.` });
+    if (isAssessment && String(process.env.DETENTION_REAL_DRIVER || '') !== '1' && settings.assessmentId !== 'all') {
+      const a = getSimAssessment(account.username, settings.assessmentId);
+      if (!a) return res.status(400).json({ error: 'That assessment could not be found. Refresh the list and try again.' });
+      if (a.status === 'submitted') return res.status(400).json({ error: `${a.name} was already submitted.` });
+      if (a.status === 'timedout') return res.status(400).json({ error: `${a.name} timed out. Ask your teacher to reopen it.` });
+    }
+    if (!isAssessment) {
+      const role = roleOf(res.locals.user.plan);
+      const lim = LIMITS[role];
+      const today = new Date().toISOString().slice(0, 10);
+      const used = db.prepare(`SELECT COUNT(*) AS n FROM runs WHERE user_id = ? AND substr(created_at, 1, 10) = ?`)
+        .get(res.locals.user.id, today);
+      if (Number(used.n) >= lim.runsPerDay) {
+        return res.status(400).json({ error: `The ${lim.label} plan allows ${lim.runsPerDay} sessions per day. Full gives unlimited.` });
+      }
     }
     const info = db.prepare(`
       INSERT INTO runs (user_id, account_id, kind, source, status, settings, created_at)
-      VALUES (?, ?, 'normal', 'manual', 'queued', ?, ?)`)
-      .run(res.locals.user.id, Number(account.id), JSON.stringify(settings), nowIso());
+      VALUES (?, ?, ?, 'manual', 'queued', ?, ?)`)
+      .run(res.locals.user.id, Number(account.id), isAssessment ? 'assessment' : 'normal', JSON.stringify(settings), nowIso());
     const id = Number(info.lastInsertRowid);
-    addLog(db, id, 'info', `Queued manual session for ${account.username}.`);
+    addLog(db, id, 'info', isAssessment ? `Queued assessment run for ${account.username}.` : `Queued manual session for ${account.username}.`);
     res.json({ ok: true, id });
+  });
+
+  r.get('/runs/:id', (req, res) => {
+    const run = db.prepare(`
+      SELECT r.*, a.username AS account_username
+      FROM runs r LEFT JOIN accounts a ON a.id = r.account_id
+      WHERE r.id = ?`).get(Number(req.params.id));
+    if (!run) return res.status(404).json({ error: 'Run not found.' });
+    if (Number(run.user_id) !== res.locals.user.id && roleOf(res.locals.user.plan) !== 'owner') {
+      return res.status(403).json({ error: 'Not your run.' });
+    }
+    const logs = db.prepare('SELECT level, message, ts FROM run_logs WHERE run_id = ? ORDER BY id ASC LIMIT 500')
+      .all(Number(run.id));
+    res.json({
+      id: Number(run.id),
+      kind: run.kind,
+      status: run.status,
+      simulated: Number(run.simulated) === 1,
+      settings: safeParse(run.settings),
+      progress: safeParse(run.progress),
+      result: safeParse(run.result),
+      error: run.error,
+      startedAt: run.started_at,
+      finishedAt: run.finished_at,
+      accountUsername: run.account_username || '',
+      logs,
+    });
   });
 
   r.post('/runs/:id/cancel', (req, res) => {
@@ -219,8 +287,10 @@ export default function apiRoutes(db) {
 
   // ---- schedules ----
   r.post('/schedules', (req, res) => {
+    const isAssessment = String(req.body.kind || '') === 'assessment';
     let settings;
-    try { settings = parseSettings(req.body); } catch (e) { return bad(res, e); }
+    try { settings = isAssessment ? parseAssessmentSchedule(req.body) : parseSettings(req.body); }
+    catch (e) { return bad(res, e); }
     const account = pickAccount(res.locals.user.id, req.body.accountId);
     if (!account) return res.status(400).json({ error: 'Connect a Membean account first.' });
     const role = roleOf(res.locals.user.plan);
@@ -262,8 +332,8 @@ export default function apiRoutes(db) {
     if (type !== 'once' && !next) return res.status(400).json({ error: 'Could not compute the next run time. Check the window and weekdays.' });
     const info = db.prepare(`
       INSERT INTO schedules (user_id, account_id, kind, type, run_at, weekdays, time_start, time_end, next_run_at, settings, active, created_at)
-      VALUES (?, ?, 'normal', ?, ?, ?, ?, ?, ?, ?, 1, ?)`)
-      .run(res.locals.user.id, Number(account.id), type, run_at, weekdays, time_start, time_end,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`)
+      .run(res.locals.user.id, Number(account.id), isAssessment ? 'assessment' : 'normal', type, run_at, weekdays, time_start, time_end,
         next ? next.toISOString() : null, JSON.stringify(settings), nowIso());
     res.json({ ok: true, id: Number(info.lastInsertRowid) });
   });

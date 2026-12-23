@@ -31,3 +31,31 @@ export function parseHHMM(v) {
   if (!m) throw new Error('Times must be in HH:MM format.');
   return { h: Number(m[1]), m: Number(m[2]) };
 }
+
+export function parseAssessmentRun(b = {}) {
+  const out = {};
+  out.mode = String(b.mode || '');
+  if (!['answers', 'controlled', 'backend'].includes(out.mode)) {
+    throw new Error('Assessment mode must be answers, controlled, or backend.');
+  }
+  const id = String(b.assessmentId || '').trim();
+  if (!id) throw new Error('Pick an assessment (or "all").');
+  out.assessmentId = id;
+  out.targetScore = Math.round(num(b.targetScore, 50, 100, 'Target score'));
+  out.timing = String(b.timing || 'auto');
+  if (out.timing === 'range') {
+    out.timingMin = Math.round(num(b.timingMin, 30, 7200, 'Submit-after min'));
+    out.timingMax = Math.round(num(b.timingMax, 30, 7200, 'Submit-after max'));
+    if (out.timingMin > out.timingMax) throw new Error('Submit-after min must be at most its max.');
+  } else if (out.timing !== 'auto') {
+    throw new Error('Submit timing must be auto or a custom range.');
+  }
+  return out;
+}
+
+// Scheduled assessments always run unattended (backend mode).
+export function parseAssessmentSchedule(b = {}) {
+  if (!b.confirm) throw new Error('Confirm that scheduled assessments run unattended and submit on their own.');
+  const run = parseAssessmentRun({ ...b, mode: 'backend', timing: 'auto' });
+  return { mode: run.mode, assessmentId: run.assessmentId, targetScore: run.targetScore, timing: 'auto' };
+}

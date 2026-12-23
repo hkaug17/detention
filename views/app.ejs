@@ -63,8 +63,67 @@
       </div>
 
       <div class="card">
-        <h2>3 &middot; Schedules</h2>
+        <h2>3 &middot; Assessment Session</h2>
+        <div class="row-form">
+          <button class="btn subtle" id="assessRefresh" type="button">Refresh open assessments</button>
+          <span class="muted small" id="assessMeta"></span>
+        </div>
+        <form id="assessForm" novalidate>
+          <div class="field-row">
+            <label for="assessSelect">Assessment</label>
+            <select id="assessSelect"><option value="">Loading...</option></select>
+          </div>
+          <div class="field-row">
+            <label for="assessMode">Mode</label>
+            <select id="assessMode">
+              <option value="backend">Backend Only (opens and submits unattended)</option>
+              <option value="controlled">Controlled View (submits + live hosted page)</option>
+              <option value="answers">Answers Only (never submits)</option>
+            </select>
+          </div>
+          <div class="pair">
+            <div class="pair-head"><label>Target score</label><output id="assessScoreOut"></output></div>
+            <div class="pair-inputs">
+              <input type="range" id="assessScore" min="50" max="100" step="1" value="100">
+            </div>
+          </div>
+          <div class="field-row">
+            <label for="assessTiming">Submit timing</label>
+            <select id="assessTiming">
+              <option value="auto">Automatic (20-60% of the remaining time)</option>
+              <option value="range">Custom range</option>
+            </select>
+          </div>
+          <div class="mini-grid hidden" id="assessRangeGroup">
+            <div><label>Submit after min (s)</label><input id="assessMin" type="number" min="30" max="7200" value="300"></div>
+            <div><label>Submit after max (s)</label><input id="assessMax" type="number" min="30" max="7200" value="600"></div>
+          </div>
+          <div class="form-error" id="assessError"></div>
+          <button class="btn wide" type="submit">Run assessment</button>
+        </form>
+        <div class="muted small">Answers Only lists the answers and keeps the attempt open. Backend and Controlled answer everything, then submit when the timing plan says so.</div>
+      </div>
+
+      <div class="card">
+        <h2>4 &middot; Schedules</h2>
         <form id="scheduleForm" novalidate>
+          <div class="field-row">
+            <label for="schedKind">Runs</label>
+            <select id="schedKind">
+              <option value="normal">Normal Session</option>
+              <option value="assessment">Assessment Session</option>
+            </select>
+          </div>
+          <div id="schedAssessGroup" class="hidden">
+            <div class="field-row">
+              <label for="schedAssessTarget">Assessment</label>
+              <select id="schedAssessTarget"><option value="all" selected>All open assessments</option></select>
+            </div>
+            <div class="mini-grid">
+              <div><label>Target score</label><input id="schedAssessScore" type="number" min="50" max="100" value="100"></div>
+            </div>
+            <label class="cb"><input type="checkbox" id="schedAssessConfirm"> Run unattended - Detention opens and submits the assessment on its own</label>
+          </div>
           <div class="field-row">
             <label for="schedType">Repeat</label>
             <select id="schedType">
@@ -98,6 +157,7 @@
             <label class="cb"><input type="checkbox" class="weekdayBox" value="6">Sat</label>
           </div>
 
+          <div id="schedTrainGroup">
           <div class="mini-grid">
             <div>
               <label for="schedDuration">Length (min)</label>
@@ -113,6 +173,7 @@
             <div><label>Answer delay max</label><input id="schedQdMax" type="number" min="0" max="20" step="0.5" value="20"></div>
             <div><label>Learn dwell min</label><input id="schedLdMin" type="number" min="0" max="240" step="5" value="30"></div>
             <div><label>Learn dwell max</label><input id="schedLdMax" type="number" min="0" max="240" step="5" value="90"></div>
+          </div>
           </div>
 
           <div class="form-error" id="schedError"></div>

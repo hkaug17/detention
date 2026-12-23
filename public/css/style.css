@@ -341,3 +341,18 @@ input[type="range"]::-moz-range-thumb {
   font-size: 13px;
 }
 .recent-row:last-child { border-bottom: none; }
+
+/* Assessment live-view page */
+.view-card { max-width: 720px; }
+.view-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.view-count {
+  font-family: var(--mono);
+  font-size: 46px;
+  font-weight: 700;
+  color: var(--accent);
+  margin: 14px 0 2px;
+  letter-spacing: 1px;
+}
+.ans-row { padding: 3px 0; border-bottom: 1px dashed var(--border); font-size: 13.5px; }
+.view-card .result { font-size: 13.5px; margin: 10px 0; }
+.view-card .err { color: var(--red); font-size: 13px; margin: 8px 0; }

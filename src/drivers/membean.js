@@ -26,6 +26,21 @@ const SEL = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+async function signIn(browser, account, emit) {
+  const page = await browser.newPage();
+  await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await page.fill(SEL.username, account.username);
+  await page.fill(SEL.password, account.password);
+  await page.click(SEL.submit);
+  await page.waitForLoadState('domcontentloaded');
+  await sleep(2500);
+  if (/\/login/.test(new URL(page.url()).pathname)) {
+    throw new Error('Membean rejected the login. Reconnect the account with the current password.');
+  }
+  emit(`Signed in to Membean as ${account.username}.`);
+  return page;
+}
+
 async function humanPause(ctx, seconds) {
   let left = seconds * 1000;
   while (left > 0) {
@@ -52,17 +67,7 @@ export async function runRealSession(ctx) {
   let duration = settings.duration;
 
   try {
-    const page = await browser.newPage();
-    await page.goto(`${BASE}/login`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.fill(SEL.username, account.username);
-    await page.fill(SEL.password, account.password);
-    await page.click(SEL.submit);
-    await page.waitForLoadState('domcontentloaded');
-    await sleep(2500);
-    if (/\/login/.test(new URL(page.url()).pathname)) {
-      throw new Error('Membean rejected the login. Reconnect the account with the current password.');
-    }
-    emit('info', `Signed in to Membean as ${account.username}.`);
+    const page = await signIn(browser, account, (m) => emit('info', m));
 
     await page.goto(`${BASE}/sessions/new`, { waitUntil: 'domcontentloaded' });
     const btn = page.locator(SEL.durationButton(duration)).first();
@@ -150,4 +155,36 @@ export async function runRealSession(ctx) {
   } finally {
     await browser.close().catch(() => {});
   }
+}
+
+// Best-effort scrape of Membean's assessment list. The selectors are a guess
+// until they are verified against a real account with an open assessment.
+export async function listRealAssessments(ctx = {}) {
+  const { account, emit = () => {} } = ctx;
+  let chromium;
+  try {
+    ({ chromium } = await import('playwright'));
+  } catch {
+    throw new Error('Playwright is not installed. Run: npm i playwright && npx playwright install chromium');
+  }
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await signIn(browser, account, (m) => emit('info', m));
+    await page.goto(`${BASE}/assessments`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await sleep(1500);
+    const rows = page.locator('[class*="assessment"]');
+    const n = await rows.count();
+    const out = [];
+    for (let i = 0; i < Math.min(n, 25); i++) {
+      const text = (await rows.nth(i).innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+      if (text) out.push({ id: `live-${i}`, name: text.slice(0, 120), questionCount: null, status: 'open' });
+    }
+    return out;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+export async function runRealAssessment() {
+  throw new Error('Live-driver assessment automation is scaffolded but not verified yet. Leave the simulator on (unset DETENTION_REAL_DRIVER) to use assessment sessions.');
 }
